@@ -5,6 +5,7 @@
   "description": "MLXRead delivery worker: contact form + in-app error reports -> email (Cloudflare Email Routing) + R2.",
   "type": "module",
   "scripts": {
+    "test": "bun test src",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "tail": "wrangler tail"

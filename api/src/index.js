@@ -11,7 +11,8 @@
 //   GET  /health    -- liveness.
 //
 // Delivery is Cloudflare Email Routing via the restricted `send_email` binding,
-// which can only ever reach the configured maintainer address.
+// which can only reach the configured public role address. Maildesk then selects
+// the private operator from the exact full recipient address.
 
 import { EmailMessage } from "cloudflare:email";
 import { createMimeMessage } from "mimetext";
@@ -92,7 +93,7 @@ function bufToBase64(buf) {
 async function sendMail(env, { subject, replyTo, text, attachment }) {
   const msg = createMimeMessage();
   msg.setSender({ name: "MLXRead", addr: env.FROM_EMAIL });
-  msg.setRecipient(env.MAINTAINER_EMAIL);
+  msg.setRecipient(env.PUBLIC_CONTACT_EMAIL);
   msg.setSubject(subject);
   msg.addMessage({ contentType: "text/plain", data: text });
   if (attachment) {
@@ -108,7 +109,7 @@ async function sendMail(env, { subject, replyTo, text, attachment }) {
   if (replyTo && isEmail(replyTo)) {
     raw = `Reply-To: <${replyTo}>\r\n${raw}`;
   }
-  const em = new EmailMessage(env.FROM_EMAIL, env.MAINTAINER_EMAIL, raw);
+  const em = new EmailMessage(env.FROM_EMAIL, env.PUBLIC_CONTACT_EMAIL, raw);
   await env.EMAIL.send(em);
 }
 

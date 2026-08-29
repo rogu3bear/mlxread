@@ -1,8 +1,10 @@
 # mlxread-api
 
 The delivery worker behind MLXRead's **contact form** and **in-app problem
-reports**. It turns both into an email to the maintainer — the maintainer's
-address is never exposed to users or shipped in the app.
+reports**. It turns both into an email to the public role address
+`info@mlxread.com`. Maildesk selects the private operator from that exact
+recipient, so no private operator address is exposed to users or shipped in
+the app.
 
 ## What it does
 
@@ -14,26 +16,25 @@ address is never exposed to users or shipped in the app.
 | `GET /health` | — | Liveness. |
 
 Delivery is **Cloudflare Email Routing** via the `send_email` binding, which is
-**restricted** (`destination_address: james@jkca.me`) so the worker can only
-ever reach the maintainer — it cannot be turned into an open relay.
+**restricted** to `info@mlxread.com` so the Worker cannot be turned into an
+open relay. Maildesk routes that public identity to the private operator.
 
 ## Bindings (`wrangler.jsonc`)
 
-- `EMAIL` — Email Routing send binding, restricted to the maintainer address.
+- `EMAIL` — Email Routing send binding, restricted to `info@mlxread.com`.
 - `REPORTS` — R2 bucket `mlxread-reports` for debug bundles.
 - `RL` — KV namespace for best-effort rate limiting (contact keyed on email,
   report keyed on IP).
-- Vars: `MAINTAINER_EMAIL`, `FROM_EMAIL` (must be on a domain onboarded to
-  Email Routing — `jkca.me`), `ALLOWED_ORIGIN`, `APP_TOKEN` (ships in the app;
+- Vars: `PUBLIC_CONTACT_EMAIL`, `FROM_EMAIL` (both use the public MLXRead
+  domain), `ALLOWED_ORIGIN`, `APP_TOKEN` (ships in the app;
   a low-friction gate, not a real secret).
 
 ## Prerequisites
 
-`james@jkca.me` must be a **verified Email Routing destination address** on the
-Cloudflare account this worker runs in. `jkca.me` already routes mail through
-Cloudflare Email Routing, so this is typically already true; if a send fails
-with an unverified-destination error, add/verify it via the Email Routing
-component surface.
+`info@mlxread.com` must be an active Maildesk route and an allowed Email
+Routing destination for this Worker before deployment. Prove both provider
+acceptance and terminal inbox receipt with a bounded form canary; a successful
+Worker invocation alone is not delivery proof.
 
 ## Develop / deploy
 
