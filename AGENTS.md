@@ -65,7 +65,7 @@ restriction below.
 ## Repository context
 
 `README.md` is the human entrypoint; this file routes agent work.
-`CLAUDE.md` imports this file. Follow applicable nested instructions, including
+Follow applicable nested instructions, including
 `website/AGENTS.md` when present; the tracked website README remains its shared
 runtime and command owner.
 
