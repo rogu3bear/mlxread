@@ -47,7 +47,9 @@ struct ReportSender {
         }
     }
 
-    private static func multipartBody(boundary: String, fields: Fields, zip: Data) -> Data {
+    /// Pure payload construction, shared with privacy regression tests. Tests
+    /// inspect this boundary without sending a report or opening a connection.
+    static func multipartBody(boundary: String, fields: Fields, zip: Data) -> Data {
         var body = Data()
         func text(_ name: String, _ value: String) {
             body.append("--\(boundary)\r\n")

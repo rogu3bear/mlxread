@@ -1,15 +1,21 @@
 ---
 artifact: prd
-version: "1.2"
+version: "1.3"
 created: 2026-10-22
 status: draft
 ---
 
 # PRD: Clear readiness and recovery for local listening
 
-Product owner: James. Status: proposed scope and targets; not approved for
-implementation. Source baseline: `main` at
-`12b2abdd234bc64e53f54aa0fd15f954a35a2194`.
+Product owner: James. The broader scope and targets remain draft. The original
+proposal used `main` at `12b2abdd234bc64e53f54aa0fd15f954a35a2194`.
+
+On 2026-10-22, James requested implementation of the subsequently written
+SR-01–SR-17 shortcut-recovery acceptance criteria, a bounded portion of US-3.
+That local repair starts from `69f82bdd16788a3e0348a4625c17233c89efc70c`;
+[testing.md](testing.md#shortcut-recovery-acceptance--2026-10-22) records its
+checks and remaining native acceptance conditions. This does not settle the
+broader PRD, A/B/C choice, ADR disposition, or participant study.
 
 ## Overview
 
@@ -259,10 +265,10 @@ Owners below identify responsibility, not newly assigned workers.
 
 | Dependency | Owner | Status | Impact if Delayed |
 | --- | --- | --- | --- |
-| Scope, targets, and recovery placement | James | Draft; review pending | Product scope remains provisional |
-| Implementation approach, including ADR disposition | Existing native implementation owner with James | ADR Proposed; no implementation assigned here | Internal design cannot be treated as settled |
-| Native app resume and current build/test admission | James and existing native owner | Existing hold remains; this request produces documents | Native baseline and implementation wait for explicit resume and valid admission |
-| Suitable test Mac, signing identity, local assets, and permission access | Existing native owner | Recheck at authorized execution | Native behavior and offline claims cannot be established |
+| Scope, targets, and recovery placement | James | SR-01–SR-17 repair authorized; broader scope remains draft | Wider product scope remains provisional |
+| Implementation approach, including ADR disposition | Existing native implementation owner with James | ADR Proposed; bounded repair uses existing service owners | Wider architecture cannot be treated as settled |
+| Native app resume and current build/test admission | James and existing native owner | Local SR-01–SR-17 work resumed by the implementation request; signed tests admitted and run | Installation and release retain their separate boundaries |
+| Suitable test Mac, signing identity, local assets, and permission access | Existing native owner | Signed build qualified; real selection awaits Accessibility access and remaining UI proof | Component checks do not close native acceptance or offline claims |
 | Five participant sessions | James/product owner | Proposed; participants and dates not booked | M4 remains unknown; engineering checks cannot substitute |
 
 ### Risks
@@ -279,8 +285,9 @@ Likelihoods are planning judgments, not measured incident rates.
 
 ## Timeline & Milestones
 
-Dates remain uncommitted. Work follows the scope decision and native resume;
-reuse prior evidence only while its inputs and conditions still match.
+Dates for the broader initiative remain uncommitted. The authorized SR-01–SR-17
+repair has its own evidence in testing.md. Reuse prior evidence only while its
+inputs and conditions still match.
 
 | Milestone | Description / Exit | Target |
 | --- | --- | --- |
@@ -295,10 +302,11 @@ remain separately scoped actions.
 
 ## Open Questions
 
-- [ ] Confirm this bounded readiness/recovery scope independently of A/B/C. Owner: James; before implementation.
+- [x] Authorize the SR-01–SR-17 shortcut-recovery repair independently of A/B/C. James requested implementation on 2026-10-22; acceptance remains subject to its recorded checks.
+- [ ] Confirm the remaining readiness/recovery scope independently of A/B/C. Owner: James; before broader implementation.
 - [ ] Confirm the two-action, two-second, and 4-of-5 targets after baseline review; any change must be recorded before candidate evaluation. Owner: James with native/product owners.
 - [ ] Accept, revise, or decline ADR-001's shared-query design. Owner: James with the native owner; before dependent code changes.
-- [ ] Confirm exact recovery copy and placement within existing surfaces. Owner: James/design with native owner; before UI changes.
+- [ ] Confirm recovery copy and placement for the remaining scope. SR-01–SR-17 uses the existing menu and Settings tabs; its native acceptance remains open. Owner: James/design with native owner.
 - [ ] Identify participants and a manual observation window for M4. Owner: James/product owner; before scheduling sessions.
 - [ ] Resolve PM finding F-04 by reviewing and freezing the [proposed S1 protocol and native transfer](DESIGN-SPRINT-PROTOTYPE-PLAN.md#repeatable-task-protocol): confirm target, participant criteria, conditions, task wording, assistance/timeouts, and actual successful-read endpoint before comparison. Prototype sessions do not satisfy M4. Owner: James/product owner; before M-D.
 - [ ] Re-review proposed dispositions for F-01/02/03/05 against the screen study and acceptance matrix; native verification remains outstanding. Owner: James with design/native owner; before engineering handoff.
@@ -321,3 +329,4 @@ remain separately scoped actions.
 | 1.0 | 2026-10-22 | Codex; prepared for James | Initial draft; scope, targets, and implementation remain unapproved |
 | 1.1 | 2026-10-22 | Codex; prepared for James | Screen-design proposal distinguishes preview effects, adds discovery and completed recovery, and extends the matrix to 15 groups. F-04 remains open; other findings have proposed dispositions pending re-review and native proof. Status remains draft |
 | 1.2 | 2026-10-22 | Codex; prepared for James | Links the proposed sprint map and repeatable S1 study protocol, with native M4 and first-exposure comparison boundaries. F-04 has a proposed protocol pending review/freeze; no study, implementation, or approval is implied |
+| 1.3 | 2026-10-22 | Codex; prepared for James | Records James's subsequent SR-01–SR-17 implementation request and links its separate qualification. Broader scope, architecture selection, participant work, installation, and release remain separately decided |

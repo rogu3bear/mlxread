@@ -6,8 +6,10 @@ import XCTest
 final class FakeSelectionReader: SelectionCapturing, @unchecked Sendable {
     var result: SelectionCaptureResult = .text("Hello world.", source: .accessibility)
     var delay: Duration = .zero
+    private(set) var captureCount = 0
 
     func captureSelection() async -> SelectionCaptureResult {
+        captureCount += 1
         if delay > .zero {
             try? await Task.sleep(for: delay)
         }
@@ -57,6 +59,7 @@ actor GatedEngine: SpeechEngine {
     private(set) var prepareCount = 0
     private(set) var cancelCount = 0
     private(set) var receivedConfigurations: [SpeechConfiguration] = []
+    private(set) var receivedTexts: [String] = []
     let chunkCount: Int
     let chunkDelay: Duration
     let holdPreparation: Bool
@@ -85,7 +88,7 @@ actor GatedEngine: SpeechEngine {
         let delay = chunkDelay
         return AsyncThrowingStream { continuation in
             let task = Task {
-                await self.record(configuration)
+                await self.record(configuration, text: text)
                 for i in 0..<count {
                     do {
                         try await Task.sleep(for: delay)
@@ -106,13 +109,209 @@ actor GatedEngine: SpeechEngine {
         cancelCount += 1
     }
 
-    private func record(_ configuration: SpeechConfiguration) { receivedConfigurations.append(configuration) }
+    private func record(_ configuration: SpeechConfiguration, text: String) {
+        receivedConfigurations.append(configuration)
+        receivedTexts.append(text)
+    }
+}
+
+private struct EchoingFailureEngine: SpeechEngine {
+    let identifier = "echoing-failure"
+    let displayName = "Echoing failure fixture"
+    let sampleRate: Double = 24_000
+    func prepare() async throws {}
+    func cancel() async {}
+    func generate(text: String, configuration: SpeechConfiguration) -> AsyncThrowingStream<SpeechAudioChunk, Error> {
+        AsyncThrowingStream { continuation in
+            continuation.finish(throwing: NSError(domain: "TestEngine", code: 1,
+                                                  userInfo: [NSLocalizedDescriptionKey: text]))
+        }
+    }
 }
 
 // MARK: - Tests
 
 @MainActor
 final class SpeechCoordinatorTests: XCTestCase {
+
+    func testMenuReadingDoesNotWaitForShortcutRecoveryAndNewShortcutCapturesNewText() async throws {
+        let selection = FakeSelectionReader()
+        let engine = GatedEngine(chunkCount: 1)
+        let player = FakeAudioPlayer()
+        let saved = SpeechConfiguration(voice: "serena", speed: 1.25, language: "de")
+        let coordinator = SpeechCoordinator(selection: selection, player: player,
+            engineProvider: { engine }, configurationProvider: { saved })
+        let hotkey = TestHotkey()
+        hotkey.becomesActive = false
+        hotkey.handler = { coordinator.toggle() }
+        let access = SelectionAccessService(hotkey: hotkey, checkTrust: { true })
+        coordinator.availabilityCheck = { access.hasCurrentPermission ? nil : .permissionRequired }
+        for _ in 0..<3 { access.refresh() }
+        XCTAssertEqual(access.shortcutStatus, .unavailable)
+        selection.result = .text("A public garden passage.", source: .accessibility)
+        coordinator.beginReadingSelection()
+        try await waitUntil { coordinator.state == .idle }
+
+        access.retryShortcut()
+        XCTAssertEqual(access.shortcutStatus, .starting)
+        selection.result = .text("A second public garden passage.", source: .accessibility)
+        coordinator.beginReadingSelection()
+        try await waitUntil { coordinator.state == .idle }
+        XCTAssertEqual(access.shortcutStatus, .starting)
+
+        hotkey.isRunning = true
+        access.refresh()
+        XCTAssertEqual(selection.captureCount, 2, "Recovery cannot capture or replay text")
+        selection.result = .text("A newly selected public passage.", source: .accessibility)
+        hotkey.press()
+        try await waitUntil { coordinator.state == .idle }
+        let texts = await engine.receivedTexts
+        let configurations = await engine.receivedConfigurations
+        XCTAssertEqual(texts, ["A public garden passage.", "A second public garden passage.", "A newly selected public passage."])
+        XCTAssertEqual(configurations, [saved, saved, saved])
+    }
+
+    func testReadRevalidatesPermissionAndAssetsAfterTheMenuWasReady() async {
+        for unavailable in [SpeechState.permissionRequired, .modelRequired] {
+            let selection = FakeSelectionReader()
+            let engine = GatedEngine()
+            let coordinator = makeCoordinator(selection: selection, engine: engine)
+            var gate: SpeechState?
+            coordinator.availabilityCheck = { gate }
+            coordinator.refreshAvailability()
+            XCTAssertEqual(coordinator.state, .idle)
+            gate = unavailable
+            coordinator.beginReadingSelection()
+            XCTAssertEqual(coordinator.state, unavailable)
+            XCTAssertEqual(selection.captureCount, 0)
+            let preparations = await engine.prepareCount
+            XCTAssertEqual(preparations, 0)
+        }
+    }
+
+    func testPrerequisitesAreCheckedAgainAfterCaptureAndPreparationSuspend() async throws {
+        for afterPreparation in [false, true] {
+            for blocked in [SpeechState.permissionRequired, .modelRequired] {
+                let selection = FakeSelectionReader()
+                if !afterPreparation { selection.delay = .milliseconds(80) }
+                let player = FakeAudioPlayer()
+                let engine = GatedEngine(holdPreparation: afterPreparation)
+                let coordinator = makeCoordinator(selection: selection, player: player, engine: engine)
+                var gate: SpeechState?
+                coordinator.availabilityCheck = { gate }
+                coordinator.beginReadingSelection()
+                if afterPreparation {
+                    while await engine.prepareCount == 0 { await Task.yield() }
+                }
+                gate = blocked
+                if afterPreparation { await engine.releasePreparation() }
+                try await waitUntil { coordinator.state == blocked }
+                let sessions = await player.startedSessions
+                XCTAssertTrue(sessions.isEmpty)
+                gate = nil
+                coordinator.refreshAvailability()
+                XCTAssertEqual(coordinator.state, .idle)
+                XCTAssertEqual(selection.captureCount, 1, "Restored availability cannot replay the read")
+            }
+        }
+    }
+
+    func testEngineErrorCannotExposeSelectionAndSurvivesUnrelatedRefresh() async throws {
+        let marker = "PUBLIC-READING-MARKER-\(UUID().uuidString)"
+        let selection = FakeSelectionReader()
+        selection.result = .text(marker, source: .accessibility)
+        let player = FakeAudioPlayer()
+        let coordinator = makeCoordinator(selection: selection, player: player, engine: EchoingFailureEngine())
+        coordinator.beginReadingSelection()
+        try await waitUntil { coordinator.state == .failed(.synthesisFailed) }
+        for _ in 0..<3 {
+            coordinator.refreshAvailability()
+            XCTAssertEqual(coordinator.state, .failed(.synthesisFailed))
+        }
+        XCTAssertFalse(String(reflecting: coordinator.state).contains(marker))
+        XCTAssertFalse(UserFacingSpeechError.synthesisFailed.localizedDescription.contains(marker))
+        let chunks = await player.enqueuedChunks
+        XCTAssertTrue(chunks.isEmpty)
+        XCTAssertNil(coordinator.activeConfiguration)
+    }
+
+    func testStopWhileShortcutUnavailableLeavesNoLateAudioOrAutomaticRestart() async throws {
+        let selection = FakeSelectionReader()
+        let player = FakeAudioPlayer()
+        let engine = GatedEngine(chunkCount: 50, chunkDelay: .milliseconds(15))
+        let coordinator = makeCoordinator(selection: selection, player: player, engine: engine)
+        let hotkey = TestHotkey()
+        hotkey.becomesActive = false
+        let access = SelectionAccessService(hotkey: hotkey, checkTrust: { true })
+        for _ in 0..<3 { access.refresh() }
+        coordinator.beginReadingSelection()
+        try await waitUntil { coordinator.state == .playing }
+        coordinator.stop()
+        try await waitUntil { coordinator.state == .idle }
+        let before = await player.enqueuedChunks.count
+        hotkey.becomesActive = true
+        access.retryShortcut()
+        try await Task.sleep(for: .milliseconds(120))
+        let after = await player.enqueuedChunks.count
+        XCTAssertEqual(after, before)
+        XCTAssertEqual(selection.captureCount, 1)
+        XCTAssertEqual(coordinator.state, .idle)
+    }
+
+    func testPublicMarkersStayOutOfDiagnosticsPreferencesAndReportPayloads() async throws {
+        var markers: [String] = []
+        for outcome in ["complete", "fail", "stop"] {
+            let marker = "PUBLIC-PRIVACY-\(outcome)-\(UUID().uuidString)"
+            markers.append(marker)
+            let selection = FakeSelectionReader()
+            selection.result = .text(marker, source: .accessibility)
+            let engine: any SpeechEngine = outcome == "fail" ? EchoingFailureEngine()
+                : GatedEngine(chunkCount: outcome == "stop" ? 50 : 1)
+            let coordinator = makeCoordinator(selection: selection, engine: engine)
+            coordinator.beginReadingSelection()
+            if outcome == "stop" {
+                try await waitUntil { coordinator.state == .playing }
+                coordinator.stop()
+            }
+            try await waitUntil { !coordinator.state.isBusy }
+            XCTAssertFalse(String(reflecting: coordinator.state).contains(marker))
+            XCTAssertFalse(coordinator.state.displayName.contains(marker))
+        }
+        let after = UserDefaults.standard.persistentDomain(forName: Constants.bundleIdentifier) ?? [:]
+        let preferences = try PropertyListSerialization.data(fromPropertyList: after, format: .xml, options: 0)
+        for marker in markers { XCTAssertNil(preferences.range(of: Data(marker.utf8))) }
+
+        let bundle = DebugBundle(appState: AppState())
+        let zip = try bundle.makeZip()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("mlxread-privacy-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let archive = root.appendingPathComponent("probe.zip")
+        try zip.write(to: archive)
+        let extracted = root.appendingPathComponent("extracted")
+        let unzip = Process()
+        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        unzip.arguments = ["-x", "-k", archive.path, extracted.path]
+        try unzip.run()
+        unzip.waitUntilExit()
+        XCTAssertEqual(unzip.terminationStatus, 0)
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: extracted, includingPropertiesForKeys: [.isRegularFileKey]))
+        var diagnosticFiles = 0
+        for case let file as URL in files {
+            guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+            diagnosticFiles += 1
+            let content = try Data(contentsOf: file)
+            for marker in markers { XCTAssertNil(content.range(of: Data(marker.utf8)), file.lastPathComponent) }
+        }
+        XCTAssertEqual(diagnosticFiles, 2, "Inspect both report.json and log.txt after decompression")
+        let payload = ReportSender.multipartBody(boundary: "privacy-test",
+            fields: .init(email: "", description: "Public fixture verification", appVersion: bundle.appVersion,
+                          osVersion: bundle.osVersion), zip: zip)
+        for marker in markers {
+            XCTAssertFalse(bundle.summary.contains(marker))
+            XCTAssertNil(payload.range(of: Data(marker.utf8)))
+        }
+    }
 
     private func makeCoordinator(
         selection: FakeSelectionReader = FakeSelectionReader(),
@@ -439,7 +638,7 @@ final class SpeechCoordinatorTests: XCTestCase {
         let coordinator = makeCoordinator(engine: GatedEngine(chunkCount: 0))
         coordinator.availabilityCheck = { .permissionRequired }
         coordinator.speakSample("The model produces no audio for this preview.")
-        let expected = SpeechState.failed(.synthesisFailed("the model produced no audio"))
+        let expected = SpeechState.failed(.synthesisFailed)
         try await waitUntil { coordinator.state == expected }
         coordinator.refreshAvailability()
         XCTAssertEqual(coordinator.state, expected)

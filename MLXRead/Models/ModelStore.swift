@@ -34,7 +34,9 @@ final class ModelStore {
     }
 
     func availability(for model: ModelInfo, voice: String?, language: String? = nil) -> SpeechState? {
-        guard state(for: model) == .downloaded else { return .modelRequired }
+        // The menu's cached Ready state is not authority to use missing files.
+        // Validation reads only the local snapshot and never starts a download.
+        guard state(for: model) == .downloaded, validate(model) else { return .modelRequired }
         if model.supportsVoices {
             guard let voice = voice ?? model.defaultVoice,
                   availableVoices(for: model).contains(voice) else { return .voiceRequired }

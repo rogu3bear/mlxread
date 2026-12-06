@@ -73,8 +73,8 @@ actor NativeMLXSpeechEngine: SpeechEngine {
         do {
             try await task.value
         } catch {
-            AppLogger.speech.error("Model load failed: \(error.localizedDescription)")
-            throw UserFacingSpeechError.modelLoadFailed(error.localizedDescription)
+            AppLogger.speech.error("Model load failed")
+            throw UserFacingSpeechError.modelLoadFailed
         }
     }
 
@@ -140,12 +140,12 @@ actor NativeMLXSpeechEngine: SpeechEngine {
             try request.checkCancellation()
             let language = modelInfo.readingLanguage(voice: configuration.voice, requested: configuration.language)
             guard modelInfo.canRead(voice: configuration.voice, language: language) else {
-                throw UserFacingSpeechError.synthesisFailed("This dialect voice cannot read \(VoiceOption.languageName(language)) in the current engine. Choose another voice.")
+                throw UserFacingSpeechError.incompatibleVoice
             }
             try await prepare()
             try request.checkCancellation()
             guard let model else {
-                throw UserFacingSpeechError.modelLoadFailed("model unavailable after prepare")
+                throw UserFacingSpeechError.modelLoadFailed
             }
             if let kokoro = model as? KokoroModel {
                 // Let the model adjust phoneme durations before generating audio.
@@ -194,8 +194,10 @@ actor NativeMLXSpeechEngine: SpeechEngine {
         } catch let error as UserFacingSpeechError {
             continuation.finish(throwing: error)
         } catch {
-            AppLogger.speech.error("Synthesis failed: \(error.localizedDescription)")
-            continuation.finish(throwing: UserFacingSpeechError.synthesisFailed(error.localizedDescription))
+            // Third-party errors may repeat their input. Never retain or log
+            // their descriptions as reading diagnostics.
+            AppLogger.speech.error("Synthesis failed")
+            continuation.finish(throwing: UserFacingSpeechError.synthesisFailed)
         }
     }
 

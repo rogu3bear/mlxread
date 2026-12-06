@@ -2,12 +2,15 @@ import AppKit
 import XCTest
 @testable import MLXRead
 
-private final class TestHotkey: GlobalHotkeyControlling {
+final class TestHotkey: GlobalHotkeyControlling {
     var isRunning = false
     var failuresRemaining = 0
     var becomesActive = true
     var startCount = 0
     var onStop: (() -> Void)?
+    var handler: (() -> Void)?
+
+    func press() { if isRunning { handler?() } }
 
     func start() throws {
         startCount += 1
@@ -26,6 +29,93 @@ private final class TestHotkey: GlobalHotkeyControlling {
 
 @MainActor
 final class SelectionAccessTests: XCTestCase {
+    func testRetryReportsStartingThenActiveWithoutReplayingARead() {
+        let hotkey = TestHotkey()
+        hotkey.becomesActive = false
+        var reads = 0
+        hotkey.handler = { reads += 1 }
+        let access = SelectionAccessService(hotkey: hotkey, checkTrust: { true })
+        for _ in 0..<3 { access.refresh() }
+        XCTAssertEqual(access.shortcutStatus, .unavailable)
+        hotkey.press()
+        XCTAssertEqual(reads, 0)
+
+        access.retryShortcut()
+        XCTAssertEqual(access.shortcutStatus, .starting)
+        hotkey.isRunning = true
+        access.refresh()
+        XCTAssertEqual(access.shortcutStatus, .active)
+        XCTAssertEqual(reads, 0, "Recovery must not replay an unheard shortcut")
+        hotkey.press()
+        XCTAssertEqual(reads, 1, "Only a fresh shortcut starts a reading")
+    }
+
+    func testFailedExplicitRetryReturnsToUnavailable() {
+        let hotkey = TestHotkey()
+        hotkey.failuresRemaining = 20
+        let access = SelectionAccessService(hotkey: hotkey, checkTrust: { true })
+        for _ in 0..<3 { access.refresh() }
+        access.retryShortcut()
+        XCTAssertEqual(access.shortcutStatus, .starting)
+        for _ in 0..<2 { access.refresh() }
+        XCTAssertEqual(access.shortcutStatus, .unavailable)
+        XCTAssertTrue(access.shortcutNeedsRetry)
+        XCTAssertEqual(hotkey.startCount, 6)
+    }
+
+    func testActionTimeTrustDoesNotUseTheLastMonitorSnapshot() {
+        var trusted = true
+        let hotkey = TestHotkey()
+        let access = SelectionAccessService(hotkey: hotkey, checkTrust: { trusted })
+        access.refresh()
+        trusted = false
+        XCTAssertTrue(access.isTrusted, "The previous menu snapshot is still granted")
+        XCTAssertFalse(access.hasCurrentPermission)
+        XCTAssertEqual(hotkey.startCount, 1, "Checking permission must not retry the shortcut")
+    }
+
+    func testAppActivationPreservesAnExhaustedRetry() {
+        let hotkey = TestHotkey()
+        hotkey.becomesActive = false
+        let access = SelectionAccessService(hotkey: hotkey, checkTrust: { true })
+        access.startMonitoring()
+        defer { access.stopMonitoring() }
+        access.refresh()
+        access.refresh()
+        XCTAssertEqual(access.shortcutStatus, .unavailable)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        XCTAssertEqual(access.shortcutStatus, .unavailable)
+        XCTAssertEqual(hotkey.startCount, 3)
+    }
+
+    func testRetryPreservesEveryListeningPreferenceOnBothOutcomes() throws {
+        let suite = "ShortcutPreferences.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        settings.selectModel(ModelManifest.qwen)
+        settings.selectedVoice = "serena"
+        settings.selectedLanguage = "de"
+        settings.speechSpeed = 1.25
+        let original = defaults.dictionaryRepresentation() as NSDictionary
+        let hotkey = TestHotkey()
+        hotkey.becomesActive = false
+        let access = SelectionAccessService(hotkey: hotkey, checkTrust: { true })
+        for _ in 0..<3 { access.refresh() }
+        for succeeds in [false, true] {
+            hotkey.becomesActive = succeeds
+            access.retryShortcut()
+            for _ in 0..<2 { access.refresh() }
+            XCTAssertEqual(access.shortcutStatus, succeeds ? .active : .unavailable)
+            XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, original)
+            let reloaded = AppSettings(defaults: defaults)
+            XCTAssertEqual(reloaded.selectedModelID, ModelManifest.qwen.id)
+            XCTAssertEqual(reloaded.selectedVoice, "serena")
+            XCTAssertEqual(reloaded.selectedLanguage, "de")
+            XCTAssertEqual(reloaded.speechSpeed, 1.25)
+        }
+    }
+
     func testMissingPermissionNeverStartsShortcut() {
         let hotkey = TestHotkey()
         let access = SelectionAccessService(hotkey: hotkey, checkTrust: { false })

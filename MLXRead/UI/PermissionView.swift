@@ -13,12 +13,7 @@ struct PermissionView: View {
                     )
                 }
 
-                LabeledContent("Global shortcut ⌥⎋") {
-                    Label(
-                        shortcutStatus.text,
-                        systemImage: shortcutStatus.symbol
-                    )
-                }
+                LabeledContent("Global shortcut ⌥⎋", value: access.shortcutStatus.text)
 
                 Text("Allow MLXRead to read selected text in other apps and respond to Option–Escape. Your reading text stays on this Mac.")
 
@@ -37,6 +32,7 @@ struct PermissionView: View {
                     }
                     if access.shortcutNeedsRetry {
                         Button("Retry Shortcut") { access.retryShortcut() }
+                            .keyboardShortcut("r", modifiers: [.command, .shift])
                     }
                 }
             }
@@ -45,15 +41,4 @@ struct PermissionView: View {
         .padding(.bottom, 8)
     }
 
-    private var shortcutStatus: (text: String, symbol: String) {
-        if !access.isTrusted {
-            return ("Needs Accessibility access", "xmark.circle.fill")
-        }
-        if access.shortcutActive {
-            return ("Active", "checkmark.circle.fill")
-        }
-        return access.shortcutNeedsRetry
-            ? ("Unavailable — retry below", "exclamationmark.triangle.fill")
-            : ("Starting…", "clock")
-    }
 }

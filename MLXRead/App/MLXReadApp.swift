@@ -16,6 +16,7 @@ struct MLXReadApp: App {
         } label: {
             MenuBarIcon()
                 .environment(appDelegate.appState.coordinator)
+                .environment(appDelegate.appState.selectionAccess)
         }
 
         Settings {
@@ -32,6 +33,7 @@ struct MLXReadApp: App {
 
 private struct MenuBarIcon: View {
     @Environment(SpeechCoordinator.self) private var coordinator
+    @Environment(SelectionAccessService.self) private var permissions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frameTime: TimeInterval = 0
     // TimelineView can loop while MenuBarExtra extracts its image. Subscribe
@@ -40,20 +42,31 @@ private struct MenuBarIcon: View {
 
     var body: some View {
         Group {
-            switch coordinator.state {
-            case .capturing, .preparing, .generating, .stopping:
-                if reduceMotion {
-                    Image(nsImage: progressRing(at: 0))
-                } else {
-                    Image(nsImage: progressRing(at: frameTime))
-                        .onReceive(frameTimer) { frameTime = $0.timeIntervalSinceReferenceDate }
+            if permissions.shortcutNeedsRetry {
+                Image(systemName: "exclamationmark.circle")
+            } else {
+                switch coordinator.state {
+                case .capturing, .preparing, .generating, .stopping:
+                    if reduceMotion {
+                        Image(nsImage: progressRing(at: 0))
+                    } else {
+                        Image(nsImage: progressRing(at: frameTime))
+                            .onReceive(frameTimer) { frameTime = $0.timeIntervalSinceReferenceDate }
+                    }
+                default:
+                    Image(systemName: symbolName)
                 }
-            default:
-                Image(systemName: symbolName)
             }
         }
-        .accessibilityLabel("MLXRead, \(coordinator.state.displayName)")
-        .help(coordinator.state.displayName)
+        .accessibilityLabel("MLXRead, \(statusDescription)")
+        .help(statusDescription)
+    }
+
+    private var statusDescription: String {
+        if permissions.shortcutNeedsRetry {
+            return "Shortcut unavailable. Open MLXRead to read the selection or retry the shortcut. \(coordinator.state.displayName)."
+        }
+        return "\(coordinator.state.displayName). \(permissions.shortcutStatus.accessibilityDescription)."
     }
 
     // MenuBarExtra extracts an image from its label. Draw each frame into the

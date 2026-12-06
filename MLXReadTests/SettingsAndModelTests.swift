@@ -208,6 +208,23 @@ final class ModelStoreTests: XCTestCase {
         XCTAssertEqual(store.state(for: ModelManifest.kokoro), .downloaded)
     }
 
+    func testAvailabilityRejectsFilesRemovedAfterReadyWithoutReacquiringThem() throws {
+        let model = ModelManifest.kokoro
+        let store = ModelStore(rootDirectory: tempRoot)
+        try plantValidModel(model, in: store)
+        store.refreshAllStates()
+        XCTAssertNil(store.availability(for: model, voice: model.defaultVoice))
+        let required = store.directory(for: model).appendingPathComponent("config.json")
+        try FileManager.default.removeItem(at: required)
+
+        XCTAssertEqual(store.state(for: model), .downloaded, "The menu has an old Ready snapshot")
+        XCTAssertEqual(store.availability(for: model, voice: model.defaultVoice), .modelRequired)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: required.path))
+        XCTAssertFalse(store.state(for: model).isBusy, "A read gate must not download replacements")
+        store.refreshAllStates()
+        XCTAssertNotEqual(store.state(for: model), .downloaded)
+    }
+
     func testChatterboxRequiresItsCodecAndDeleteRemovesEveryAsset() async throws {
         let model = ModelManifest.chatterbox
         let store = ModelStore(rootDirectory: tempRoot)
