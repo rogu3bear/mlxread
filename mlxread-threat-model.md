@@ -86,7 +86,7 @@ repository's `SUFeedURL`, public key, and `appcast.xml` remain placeholders, and
 
 - **App shell and settings** — owns lifecycle, user preferences, model state,
   Accessibility state, and the report UI.
-- **Capture boundary** — `CGEventTap`, AX selection read, and a general
+- **Capture boundary** — registered global hotkey, AX selection read, and a general
   pasteboard fallback with `changeCount`-guarded restoration.
 - **Local speech path** — normalization, chunking, MLX inference, and local
   audio playback; reading content should remain inside this path.
