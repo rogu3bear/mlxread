@@ -3,7 +3,7 @@ import ApplicationServices
 import Observation
 
 /// Owns Accessibility trust and the shortcut's recovery lifecycle.
-/// Polling observes permission changes and actual tap health; it never prompts.
+/// Polling observes permission changes and shortcut registration; it never prompts.
 @MainActor
 @Observable
 final class SelectionAccessService {

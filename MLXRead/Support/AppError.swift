@@ -38,7 +38,7 @@ enum UserFacingSpeechError: Error, Equatable, LocalizedError {
         case .synthesisFailed(let detail):
             return "Speech synthesis failed: \(detail)"
         case .hotkeyInstallFailed:
-            return "The global shortcut could not be installed. This usually means Accessibility permission is missing."
+            return "The global shortcut could not be installed. Another app may already use it."
         }
     }
 }

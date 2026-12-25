@@ -11,7 +11,7 @@ asks Launch Services to refuse extra instances.
 Before constructing `AppState`, `AppDelegate` also acquires a nonblocking
 exclusive file lock in the user's MLXRead application-support directory. This
 covers direct executable launches and simultaneous starts from different app
-copies before any model store, update service, or keyboard monitoring starts.
+copies before any model store, update service, or shortcut registration starts.
 An already-running older copy is respected through `NSRunningApplication`.
 Duplicate launches exit and reopen the existing app when it is ready. An older
 binary that lacks both protections can still launch alongside this build; the
@@ -21,10 +21,10 @@ The kernel releases the lock when the process exits, including a crash. The
 empty file remains in place; it is not a PID file and must not be deleted as
 startup cleanup. An unexpected lock error fails startup with a local error log.
 XCTest hosting skips this process-global gate, as it already skips production
-keyboard monitoring and window setup.
+shortcut registration and window setup.
 
 ```
-             CGEventTap (own thread)                 ┌─────────────────────┐
+             System hotkey (Carbon)                  ┌─────────────────────┐
   ⌥⎋ ──────► GlobalHotkeyService ──── main queue ──► │  SpeechCoordinator  │ ◄── observed by
              (suppresses only ⌥⎋)                    │  (@MainActor, the   │     MenuBarContent,
                                                      │  ONLY state owner)  │     Settings, HUD
@@ -111,7 +111,7 @@ cancellation; stale chunks are dropped by the UUID/session gates.
 | `AppSettings`, `ModelStore`, `SelectionAccessService` | services | `@MainActor @Observable` |
 | `NativeMLXSpeechEngine` | model load + generate | actor |
 | `StreamingAudioPlayer` + `AudioQueue` | playback | actors |
-| `GlobalHotkeyService` | CGEventTap | own thread, lock-guarded |
+| `GlobalHotkeyService` | `RegisterEventHotKey` | main thread |
 | `AXSelectedTextReader` / `ClipboardSelectionReader` | capture | background tasks, value results |
 
 The UI (menu bar, settings tabs, HUD, onboarding) only ever observes
@@ -121,14 +121,15 @@ Mocks (`MockSpeechEngine`, fakes in tests) implement the same protocols
 entire pipeline is exercised without a model.
 
 `SelectionAccessService` owns permission observation and shortcut recovery.
-Launch starts one monitor; onboarding and settings never install event taps.
-Each one-second check reads Accessibility trust and the tap's current validity,
-enabled state, and worker readiness. An unhealthy shortcut gets at most three
+Launch starts one monitor; onboarding and settings never register
+shortcuts. Each one-second check reads Accessibility trust and whether the
+shortcut is registered. An unregistered shortcut gets at most three
 attempts before an explicit retry is offered. Returning to the app or regaining
-permission starts a fresh attempt. Revocation stops the tap before notifying
+permission starts a fresh attempt. Revocation unregisters the shortcut before notifying
 the speech coordinator. Shortcut recovery alone does not clear reading errors
-or stop previews. The tap worker and teardown share one lock; an old worker
-cannot attach to or clear a replacement tap.
+or stop previews. The shortcut is a registered system hotkey, not an event tap:
+with per-app access on macOS 27.3.1, an installed tap was reported to miss the
+shortcut (issue #17).
 
 Each reading snapshots its engine and configuration before asynchronous work.
 Stop cancels that engine even if settings change. Kokoro applies the requested

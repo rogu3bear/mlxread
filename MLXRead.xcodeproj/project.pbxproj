@@ -29,6 +29,7 @@
 		39F17D20B401B15DE744EBB9 /* VoiceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2129D0B3B15B724BDA64628 /* VoiceSettingsView.swift */; };
 		3F114908ED0312B7F7D52AB6 /* ModelDownloadState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A22503B671760A50B53379D /* ModelDownloadState.swift */; };
 		42E342CC87DFF330C544BD6B /* SpeechEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA4209AB80794838DB69393B /* SpeechEngine.swift */; };
+		42FBBECDC9E3406362BD00D0 /* GlobalHotkeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9764C0525EDF32861233AEBD /* GlobalHotkeyTests.swift */; };
 		43EB8EA5C4FA8DCFDCFFC12A /* ReportSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7EA798FA01366DF04848EB1 /* ReportSender.swift */; };
 		473F561B95D25241938C4646 /* SpeechAudioChunk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74158067F3FA088F73CEEC69 /* SpeechAudioChunk.swift */; };
 		4D51F3A22EF3848908061DF9 /* GlobalHotkeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AAA1DF58F3CB00044A856E5 /* GlobalHotkeyService.swift */; };
@@ -137,6 +138,7 @@
 		8C23274D8CAD32524EDDF54F /* PasteboardSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteboardSnapshot.swift; sourceTree = "<group>"; };
 		8D15978EF2EDEBD3E20CEE46 /* SelectionAccessService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionAccessService.swift; sourceTree = "<group>"; };
 		8DEE8CDD24011088FD5CD9F9 /* StreamingAudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingAudioPlayer.swift; sourceTree = "<group>"; };
+		9764C0525EDF32861233AEBD /* GlobalHotkeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotkeyTests.swift; sourceTree = "<group>"; };
 		99F0A87D7F580B4C72842106 /* ModelManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelManifest.swift; sourceTree = "<group>"; };
 		9AAA1DF58F3CB00044A856E5 /* GlobalHotkeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotkeyService.swift; sourceTree = "<group>"; };
 		A50AD05DABD1022BA6323DAA /* AudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTests.swift; sourceTree = "<group>"; };
@@ -364,6 +366,7 @@
 			children = (
 				A50AD05DABD1022BA6323DAA /* AudioTests.swift */,
 				069D6AC1521D668068797F76 /* BenchmarkTests.swift */,
+				9764C0525EDF32861233AEBD /* GlobalHotkeyTests.swift */,
 				55F5968F6D13726C88EEB552 /* IntegrationTests.swift */,
 				2CD55DFAA9FFB03E56B1574E /* PasteboardSnapshotTests.swift */,
 				3D6EE4EDD1642BFFD4E03981 /* SelectionAccessTests.swift */,
@@ -591,6 +594,7 @@
 			files = (
 				C41777EC7631FDD760597F76 /* AudioTests.swift in Sources */,
 				393B7F5B2DE58DEDEDDE45E7 /* BenchmarkTests.swift in Sources */,
+				42FBBECDC9E3406362BD00D0 /* GlobalHotkeyTests.swift in Sources */,
 				25C90FDA196EE35213B9A7F3 /* IntegrationTests.swift in Sources */,
 				DE91A81DD41FCB8A364F1BB4 /* PasteboardSnapshotTests.swift in Sources */,
 				F8EA38942CBAECE8D2C0BA8C /* SelectionAccessTests.swift in Sources */,

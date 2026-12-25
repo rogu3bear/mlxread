@@ -52,8 +52,9 @@ and `sparkle_private_key*`.
 
 Changes to these deserve extra review (see `mlxread-threat-model.md`):
 
-- **`MLXRead/Hotkey/GlobalHotkeyService.swift`** — the global event tap sees
-  every keystroke; keep the callback O(1) and never log key contents.
+- **`MLXRead/Hotkey/GlobalHotkeyService.swift`** — registers one system
+  hotkey and sees no other keystroke; do not replace it with an event tap or
+  keyboard monitor.
 - **`MLXRead/Accessibility/`** — selection capture. Never log selected text
   (`AppLogger` uses counts/`<private>` only). The clipboard fallback must keep
   its changeCount-guarded restore.

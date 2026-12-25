@@ -35,7 +35,7 @@ repository's `SUFeedURL`, public key, and `appcast.xml` remain placeholders, and
 
 ### In scope
 
-- The macOS app: event tap, Accessibility selection capture, clipboard
+- The macOS app: global hotkey, Accessibility selection capture, clipboard
   fallback, in-memory speech pipeline, model cache, diagnostics, and reporting.
 - The public, unauthenticated Leptos website intended for `mlxread.com`, its
   same-origin server-function surface, and the temporary Pages compatibility
@@ -138,7 +138,7 @@ Boundary notes:
 |---|---|---|
 | Selected/spoken text | Confidentiality | May contain credentials, legal, medical, or financial material |
 | General pasteboard snapshot | Confidentiality and integrity | Fallback must not leak or corrupt unrelated clipboard data |
-| Accessibility and event-tap grant | Integrity | It can observe selections and global key events |
+| Accessibility grant | Integrity | It can observe selections; the shortcut itself is a registered hotkey and observes no other keys |
 | Diagnostic ZIP and support content | Confidentiality and integrity | Contains user-entered content, device/app metadata, logs, and IP metadata |
 | R2 bearer URL | Confidentiality | It is the sole access capability for a stored report |
 | Model/G2P cache | Integrity | Unverified assets drive in-process parsing and speech behavior |
@@ -180,7 +180,7 @@ Boundary notes:
 
 | Surface | Boundary | Existing controls | Residual concern |
 |---|---|---|---|
-| Option–Escape event tap | Global keyboard → app | Narrow callback and trust-revocation handling | Repackaged or compromised app could widen behavior |
+| Option–Escape hotkey | System hotkey → app | Only the registered shortcut is delivered; removed on trust revocation | Repackaged or compromised app could widen behavior |
 | AX selection capture | Foreground app → app memory | Accessibility consent and bounded capture | Core high-sensitivity data enters process memory |
 | Clipboard fallback | App ↔ general pasteboard | Snapshot plus race-aware restore | Same-user clipboard observers can see temporary selection |
 | Model/G2P download | Hugging Face → local cache | HTTPS, safetensors requirement, structural checks | Mutable upstream state; no shipped digest manifest |
