@@ -48,10 +48,10 @@ Metal kernels need the Xcode build system.
 1. MLXRead appears as a waveform icon in the menu bar and shows a setup
    window.
 2. Grant **Accessibility** access (System Settings → Privacy & Security →
-   Accessibility). This powers both selection reading and the ⌥⎋ event tap.
+   Accessibility). Selection reading needs it, and the ⌥⎋ shortcut is on while it is granted.
    The app checks access and shortcut health every second and when it regains
    focus. It picks up grants and retries transient shortcut failures
-   automatically. Revoking access removes the keyboard tap and stops active
+   automatically. Revoking access removes the shortcut and stops active
    reading on the next check. Settings → Permissions shows both access and
    shortcut readiness.
    The setup window closes when access is granted.
@@ -191,7 +191,7 @@ Details in [website/README.md](website/README.md).
 
 - **⌥⎋ does nothing** — check Settings → Permissions. Grant missing
   Accessibility access; the shortcut starts automatically. If three automatic
-  attempts fail, use **Retry Shortcut**. If another app also taps ⌥⎋
+  attempts fail, use **Retry Shortcut**. If another app uses ⌥⎋
   (e.g. Apple Speak Selection), resolve the conflict.
 - **"No selected text was found"** — the frontmost app reported no
   selection. For apps without Accessibility text (some Electron apps,
@@ -238,8 +238,8 @@ Details in [website/README.md](website/README.md).
 - **Security:** see [SECURITY.md](SECURITY.md) — please report privately first.
 
 The contact/report backend is a small Cloudflare Worker in [`api/`](api/) that
-emails the maintainer over Cloudflare Email Routing; the maintainer address is
-never exposed to users.
+emails the public role address `info@mlxread.com` over Cloudflare Email Routing.
+Maildesk selects the private operator, whose address is never exposed to users.
 
 ## Licenses
 

@@ -2,8 +2,32 @@ import AppKit
 import ApplicationServices
 import Observation
 
+enum ShortcutStatus: Equatable {
+    case permissionRequired, starting, active, unavailable
+
+    var text: String {
+        switch self {
+        case .permissionRequired: return "Needs Accessibility access"
+        case .starting: return "Starting…"
+        case .active: return "Active"
+        case .unavailable: return "Unavailable"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .permissionRequired: return "xmark.circle.fill"
+        case .starting: return "clock"
+        case .active: return "checkmark.circle.fill"
+        case .unavailable: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    var accessibilityDescription: String { "Option–Escape shortcut: \(text)" }
+}
+
 /// Owns Accessibility trust and the shortcut's recovery lifecycle.
-/// Polling observes permission changes and actual tap health; it never prompts.
+/// Polling observes permission changes and shortcut registration; it never prompts.
 @MainActor
 @Observable
 final class SelectionAccessService {
@@ -29,8 +53,18 @@ final class SelectionAccessService {
     }
 
     var shortcutNeedsRetry: Bool {
-        isTrusted && !shortcutActive && attemptsRemaining == 0
+        shortcutStatus == .unavailable
     }
+
+    var shortcutStatus: ShortcutStatus {
+        if !isTrusted { return .permissionRequired }
+        if shortcutActive { return .active }
+        return attemptsRemaining == 0 ? .unavailable : .starting
+    }
+
+    /// Action-time permission gate. A menu can outlive the last monitor tick.
+    /// This read neither prompts nor installs a shortcut.
+    var hasCurrentPermission: Bool { checkTrust() }
 
     func startMonitoring() {
         guard monitorTask == nil else { return }
@@ -85,7 +119,7 @@ final class SelectionAccessService {
         }
     }
 
-    /// A fresh attempt after the user returns or explicitly retries.
+    /// A fresh bounded attempt at launch or after explicit Retry Shortcut.
     func retryShortcut() {
         attemptsRemaining = 3
         refresh()
@@ -107,6 +141,8 @@ final class SelectionAccessService {
     }
 
     @objc private func appDidBecomeActive() {
-        retryShortcut()
+        // Returning to the app observes changed permission, but must not hide
+        // an exhausted retry or start another unrequested retry cycle.
+        refresh()
     }
 }

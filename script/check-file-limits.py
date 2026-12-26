@@ -38,7 +38,7 @@ def private_path(path):
         or name == ".dev.vars" or name.startswith(".dev.vars.")
         or path.suffix in {".pem", ".key", ".p12", ".p8"}
         or name.startswith("sparkle_private_key")
-        or path.as_posix() == "Config/Signing.local.xcconfig"
+        or path.as_posix() in {"Config/Signing.local.xcconfig", "scripts/cf-rotate.conf"}
     )
 
 
@@ -106,6 +106,13 @@ def inventory(root):
                 paths.add(path)
     rows = [(path, *classify(root, path)) for path in sorted(paths)]
     ignored = git_paths(root, "--others", "--ignored", "--exclude-standard", "--directory")
+    # Git can collapse the private config into scripts/. Classify each name
+    # there so an unfamiliar sibling still requires review.
+    if Path("scripts") in ignored and not (root / "scripts").is_symlink() and (root / "scripts").is_dir():
+        entries = git_paths(root, "--others", "--ignored", "--exclude-standard", "--", "scripts/")
+        if entries:
+            ignored.remove(Path("scripts"))
+            ignored.update(entries)
     for path in sorted(ignored - paths):
         if path.name == ".DS_Store":
             rows.append((path, *classify(root, path)))

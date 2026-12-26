@@ -121,6 +121,7 @@ final class AppState {
     let modelStore: ModelStore
     let coordinator: SpeechCoordinator
     let updates: UpdateService
+    var settingsTab = SettingsTab.voice
     private let engineCache = EngineCache()
     private var memoryPressureSource: (any DispatchSourceMemoryPressure)?
 
@@ -160,9 +161,19 @@ final class AppState {
         )
 
         let speech = coordinator
-        selectionAccess = SelectionAccessService(hotkey: GlobalHotkeyService {
+        var hotkey: any GlobalHotkeyControlling = GlobalHotkeyService {
             speech.toggle()
-        })
+        }
+        #if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        if environment["MLXREAD_UITEST"] == "1",
+           let fixture = environment["MLXREAD_UITEST_SHORTCUT"],
+           ["unavailable", "recover"].contains(fixture) {
+            hotkey = ShortcutRecoveryFixture(hotkey: hotkey, recovers: fixture == "recover")
+            AppLogger.hotkey.notice("Controlled shortcut failure enabled for native UI verification")
+        }
+        #endif
+        selectionAccess = SelectionAccessService(hotkey: hotkey)
 
         wireAvailability()
         installMemoryPressureHandler()
@@ -173,7 +184,7 @@ final class AppState {
     private func wireAvailability() {
         coordinator.availabilityCheck = { [weak self] in
             guard let self else { return SpeechState.unavailable }
-            if !self.selectionAccess.isTrusted { return .permissionRequired }
+            if !self.selectionAccess.hasCurrentPermission { return .permissionRequired }
             if !self.usesMockEngine {
                 return self.modelStore.availability(
                     for: self.settings.selectedModel, voice: self.settings.speechConfiguration.voice,

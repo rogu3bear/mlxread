@@ -31,6 +31,8 @@ final class SpeechCoordinator {
 
     private var currentGeneration: UUID?
     private var readingTask: Task<Void, Never>?
+    private var stoppingTask: Task<Void, Never>?
+    private var terminating = false
     private var activeEngine: (any SpeechEngine)?
     private var lastAvailability: SpeechState?
 
@@ -70,6 +72,7 @@ final class SpeechCoordinator {
     }
 
     func beginReadingSelection() {
+        guard !terminating else { return }
         refreshAvailability(clearFailure: true)
         switch state {
         case .idle, .failed:
@@ -85,7 +88,7 @@ final class SpeechCoordinator {
 
     /// Settings "test phrase" playback; skips selection capture.
     func speakSample(_ text: String, configuration: SpeechConfiguration? = nil) {
-        guard !state.isBusy else { return }
+        guard !terminating, !state.isBusy else { return }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let configuration = configuration ?? configurationProvider()
         if let gated = sampleAvailabilityCheck(configuration) {
@@ -105,18 +108,25 @@ final class SpeechCoordinator {
         activeConfiguration = nil
         let engine = activeEngine
         activeEngine = nil
-        Task { [player] in
+        stoppingTask = Task { [player] in
             task?.cancel()
             await player.stopImmediately()
             await engine?.cancel()
             await task?.value
-            await MainActor.run {
-                if self.state == .stopping {
-                    self.state = .idle
-                    self.refreshAvailability()
-                }
+            self.stoppingTask = nil
+            if self.state == .stopping {
+                self.state = .idle
+                self.refreshAvailability()
             }
         }
+    }
+
+    /// MLX can still be encoding the next chunk after playback has stopped.
+    /// Join the existing stop if Quit arrives during cancellation.
+    func prepareForTermination() -> Task<Void, Never>? {
+        terminating = true
+        stop()
+        return stoppingTask
     }
 
     // MARK: - Reading pipeline
@@ -165,13 +175,16 @@ final class SpeechCoordinator {
             }
 
             guard isCurrent(generation) else { return }
+            guard await revalidate(generation: generation, source: source) else { return }
             state = .preparing
             guard let engine = activeEngine, let configuration = activeConfiguration else { return }
             try await engine.prepare()
 
             guard isCurrent(generation) else { return }
+            guard await revalidate(generation: generation, source: source) else { return }
             state = .generating
             try await player.startSession(generation, speed: engine.handlesSpeechSpeed ? 1.0 : configuration.speed)
+            guard isCurrent(generation), !Task.isCancelled else { return }
 
             var deliveredFirstChunk = false
             let stream = engine.generate(text: normalized.text, configuration: configuration)
@@ -189,7 +202,7 @@ final class SpeechCoordinator {
 
             guard isCurrent(generation), !Task.isCancelled else { return }
             if !deliveredFirstChunk {
-                throw UserFacingSpeechError.synthesisFailed("the model produced no audio")
+                throw UserFacingSpeechError.synthesisFailed
             }
             await player.finishSession(generation)
             guard isCurrent(generation) else { return }
@@ -199,8 +212,32 @@ final class SpeechCoordinator {
         } catch let error as UserFacingSpeechError {
             await failCurrentRead(generation: generation, error: error)
         } catch {
-            await failCurrentRead(generation: generation, error: .synthesisFailed(error.localizedDescription))
+            // An engine can include the passage in an error description.
+            // Keep only a fixed error category at the presentation boundary.
+            await failCurrentRead(generation: generation, error: .synthesisFailed)
         }
+    }
+
+    /// Capture and model preparation both suspend. Recheck their prerequisites
+    /// before progressing; recovery never repeats the original read request.
+    private func revalidate(generation: UUID, source: ReadingSource) async -> Bool {
+        let gate: SpeechState?
+        switch source {
+        case .selectionCapture: gate = availabilityCheck()
+        case .fixedText:
+            gate = activeConfiguration.flatMap { sampleAvailabilityCheck($0) }
+        }
+        guard let gate else { return isCurrent(generation) }
+        await player.stopImmediately()
+        await activeEngine?.cancel()
+        guard isCurrent(generation) else { return false }
+        readingTask = nil
+        currentGeneration = nil
+        activeConfiguration = nil
+        activeEngine = nil
+        lastAvailability = availabilityCheck()
+        state = gate
+        return false
     }
 
     private func text(from result: SelectionCaptureResult) throws -> String {
@@ -243,10 +280,15 @@ final class SpeechCoordinator {
         guard isCurrent(generation) else { return }
         await player.stopImmediately()
         guard isCurrent(generation) else { return }
+        // A failed enqueue can leave the decoder encoding its next chunk.
+        // Own cancellation here so a racing stop joins this task only once.
+        let engine = activeEngine
+        activeEngine = nil
+        await engine?.cancel()
+        guard isCurrent(generation) else { return }
         readingTask = nil
         currentGeneration = nil
         activeConfiguration = nil
-        activeEngine = nil
         state = .failed(error)
         AppLogger.speech.error("Read failed: \(error.errorDescription ?? "unknown")")
         // Keep recovery information available until the next read or an

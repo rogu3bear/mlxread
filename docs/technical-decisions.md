@@ -156,8 +156,9 @@ non-interactive `xcodebuild` because mlx-swift ships a build plugin
 - Selection capture: value-typed results from a `Sendable` service; AX calls
   run on a detached background task (they block up to the AX messaging
   timeout).
-- Event tap: dedicated thread + CFRunLoop; the C callback trampolines into
-  the service via `Unmanaged`.
+- Shortcut: exclusive `RegisterEventHotKey` on the main thread; the C callback
+  trampolines into the service via `Unmanaged`. It needs no keyboard-event
+  access, unlike the event tap it replaced (issue #17).
 - Build uses `SWIFT_STRICT_CONCURRENCY=complete` in Swift 5 language mode.
   Known isolation exception: `SpeechGenerationModel` (mlx-audio) is not
   `Sendable`; it is confined to the engine actor after load.

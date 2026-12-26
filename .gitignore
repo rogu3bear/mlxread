@@ -9,3 +9,11 @@ xcuserdata/
 *.pem
 sparkle_private_key*
 Config/Signing.local.xcconfig
+
+# Local Cloudflare credentials. Never commit.
+.env
+.env.*
+!.env.example
+
+# Local credential-rotation configuration
+/scripts/cf-rotate.conf
