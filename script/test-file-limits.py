@@ -60,9 +60,20 @@ class FileLimitTests(unittest.TestCase):
 
     def test_private_files_are_not_opened_but_examples_are_measured(self):
         # Missing credentials still classify before any attempt to open them.
-        for name in (".env", "website/.env.local", ".dev.vars", "key.pem"):
+        for name in (".env", "website/.env.local", ".dev.vars", "key.pem", "scripts/cf-rotate.conf"):
             self.assertEqual(limits.classify(self.root, Path(name))[0], "PRIVATE")
         self.assertEqual(self.write("website/.env.example", b"TOKEN=\n")[0], "TEXT")
+
+    def test_rotation_config_is_private_even_when_git_collapses_its_directory(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.write(".gitignore", b"/scripts/cf-rotate.conf\n/scripts/unknown\n")
+        (self.root / "scripts").mkdir()
+        (self.root / "scripts/cf-rotate.conf").touch()
+        (self.root / "scripts/unknown").touch()
+        rows = {str(path): status for path, status, _, _ in limits.inventory(self.root)}
+        self.assertEqual(rows["scripts/cf-rotate.conf"], "IGNORED")
+        self.assertEqual(rows["scripts/unknown"], "UNRESOLVED")
+        self.assertNotIn("scripts", rows)
 
     def test_finder_metadata_requires_exact_name_and_signature(self):
         signature = b"\x00\x00\x00\x01Bud1"

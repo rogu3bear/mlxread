@@ -14,3 +14,6 @@ Config/Signing.local.xcconfig
 .env
 .env.*
 !.env.example
+
+# Local credential-rotation configuration
+/scripts/cf-rotate.conf
