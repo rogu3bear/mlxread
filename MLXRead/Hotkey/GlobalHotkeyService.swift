@@ -1,5 +1,6 @@
 import Carbon
 import Foundation
+import os
 
 protocol GlobalHotkeyControlling: AnyObject {
     var isRunning: Bool { get }
@@ -23,7 +24,9 @@ protocol GlobalHotkeyControlling: AnyObject {
 /// Carbon hotkeys are not thread safe: call `start()` and `stop()` on the main
 /// thread. Presses arrive there too.
 final class GlobalHotkeyService: GlobalHotkeyControlling, @unchecked Sendable {
-    fileprivate static let hotkeyID = EventHotKeyID(signature: 0x4D4C_5852 /* MLXR */, id: 1)
+    fileprivate static let signature: OSType = 0x4D4C_5852 // MLXR
+    private static let sequence = OSAllocatedUnfairLock(initialState: UInt32(0))
+    private(set) var registrationID: UInt32?
 
     private let configuration: HotkeyConfiguration
     /// Invoked on the main queue when the shortcut fires.
@@ -62,14 +65,20 @@ final class GlobalHotkeyService: GlobalHotkeyControlling, @unchecked Sendable {
             &eventHandler
         )
         if status == noErr {
+            // A pending Carbon event can outlive its registration.
+            let id = Self.sequence.withLock { value in
+                value &+= 1
+                return value
+            }
             status = RegisterEventHotKey(
                 configuration.keyCode,
                 configuration.modifiers,
-                Self.hotkeyID,
+                EventHotKeyID(signature: Self.signature, id: id),
                 GetApplicationEventTarget(),
                 OptionBits(kEventHotKeyExclusive),
                 &hotkey
             )
+            if status == noErr { registrationID = id }
         }
         guard status == noErr else {
             stop()
@@ -79,16 +88,18 @@ final class GlobalHotkeyService: GlobalHotkeyControlling, @unchecked Sendable {
     }
 
     func stop() {
+        registrationID = nil
         if let hotkey { UnregisterEventHotKey(hotkey) }
         if let eventHandler { RemoveEventHandler(eventHandler) }
         hotkey = nil
         eventHandler = nil
     }
 
-    fileprivate func pressed() {
-        let handler = self.handler
-        DispatchQueue.main.async {
-            MainActor.assumeIsolated { handler() }
+    fileprivate func pressed(id: UInt32) {
+        DispatchQueue.main.async { [weak self] in
+            // Permission or registration may have changed during dispatch.
+            guard let self, self.registrationID == id else { return }
+            self.handler()
         }
     }
 }
@@ -110,10 +121,11 @@ private func hotkeyPressedCallback(
         nil,
         &pressedID
     )
-    let expected = GlobalHotkeyService.hotkeyID
-    guard status == noErr, pressedID.signature == expected.signature, pressedID.id == expected.id else {
+    let service = Unmanaged<GlobalHotkeyService>.fromOpaque(userInfo).takeUnretainedValue()
+    guard status == noErr, pressedID.signature == GlobalHotkeyService.signature,
+          pressedID.id == service.registrationID else {
         return OSStatus(eventNotHandledErr)
     }
-    Unmanaged<GlobalHotkeyService>.fromOpaque(userInfo).takeUnretainedValue().pressed()
+    service.pressed(id: pressedID.id)
     return noErr
 }

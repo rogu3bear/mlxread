@@ -22,20 +22,46 @@ final class GlobalHotkeyTests: XCTestCase {
         try service.start()
         try service.start() // already registered: no second handler
         XCTAssertTrue(service.isRunning)
+        let id = try XCTUnwrap(service.registrationID)
 
-        XCTAssertEqual(try sendPress(), noErr)
+        XCTAssertEqual(try sendPress(id: id), noErr)
+        // Holding a key produces raw repeats, not additional hotkey presses.
+        _ = try sendPress(id: id, kind: UInt32(kEventRawKeyRepeat))
         await drainMainQueue()
         XCTAssertEqual(presses, 1)
 
-        XCTAssertEqual(try sendPress(), noErr)
+        XCTAssertEqual(try sendPress(id: id), noErr)
         await drainMainQueue()
         XCTAssertEqual(presses, 2)
 
         service.stop()
         XCTAssertFalse(service.isRunning)
-        XCTAssertEqual(try sendPress(), OSStatus(eventNotHandledErr))
+        XCTAssertEqual(try sendPress(id: id), OSStatus(eventNotHandledErr))
         await drainMainQueue()
         XCTAssertEqual(presses, 2)
+    }
+
+    func testQueuedPressDoesNotSurviveRegistrationChange() async throws {
+        var presses = 0
+        let service = GlobalHotkeyService(configuration: unusedShortcut) { presses += 1 }
+        try service.start()
+        defer { service.stop() }
+        let old = try XCTUnwrap(service.registrationID)
+        XCTAssertEqual(try sendPress(id: old), noErr)
+        service.stop()
+        try service.start()
+        await drainMainQueue()
+        XCTAssertEqual(presses, 0)
+        let current = try XCTUnwrap(service.registrationID)
+        XCTAssertNotEqual(old, current)
+        XCTAssertEqual(try sendPress(id: old), OSStatus(eventNotHandledErr))
+        XCTAssertEqual(try sendPress(id: current), noErr)
+        await drainMainQueue()
+        XCTAssertEqual(presses, 1)
+        XCTAssertEqual(try sendPress(id: current), noErr)
+        service.stop()
+        await drainMainQueue()
+        XCTAssertEqual(presses, 1)
     }
 
     func testIgnoresOtherHotkeyIDs() async throws {
@@ -44,7 +70,8 @@ final class GlobalHotkeyTests: XCTestCase {
         try service.start()
         defer { service.stop() }
 
-        XCTAssertEqual(try sendPress(id: 2), OSStatus(eventNotHandledErr))
+        let other = try XCTUnwrap(service.registrationID) &+ 1
+        XCTAssertEqual(try sendPress(id: other), OSStatus(eventNotHandledErr))
         await drainMainQueue()
         XCTAssertEqual(presses, 0)
     }
@@ -80,7 +107,7 @@ final class GlobalHotkeyTests: XCTestCase {
         trusted = true
         access.refresh()
         XCTAssertTrue(access.shortcutActive)
-        XCTAssertEqual(try sendPress(), noErr)
+        XCTAssertEqual(try sendPress(id: XCTUnwrap(service.registrationID)), noErr)
         await drainMainQueue()
         XCTAssertEqual(presses, 1)
         access.stopMonitoring()
@@ -88,10 +115,10 @@ final class GlobalHotkeyTests: XCTestCase {
 
     /// Delivers the event macOS sends for a registered hotkey, inside this
     /// process only.
-    private func sendPress(id: UInt32 = 1) throws -> OSStatus {
+    private func sendPress(id: UInt32, kind: UInt32 = UInt32(kEventHotKeyPressed)) throws -> OSStatus {
         var event: EventRef?
         XCTAssertEqual(
-            CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &event),
+            CreateEvent(nil, OSType(kEventClassKeyboard), kind, 0, 0, &event),
             noErr
         )
         let press = try XCTUnwrap(event)
