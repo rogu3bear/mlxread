@@ -184,6 +184,7 @@ final class SpeechCoordinator {
             guard await revalidate(generation: generation, source: source) else { return }
             state = .generating
             try await player.startSession(generation, speed: engine.handlesSpeechSpeed ? 1.0 : configuration.speed)
+            guard isCurrent(generation), !Task.isCancelled else { return }
 
             var deliveredFirstChunk = false
             let stream = engine.generate(text: normalized.text, configuration: configuration)
@@ -279,10 +280,15 @@ final class SpeechCoordinator {
         guard isCurrent(generation) else { return }
         await player.stopImmediately()
         guard isCurrent(generation) else { return }
+        // A failed enqueue can leave the decoder encoding its next chunk.
+        // Own cancellation here so a racing stop joins this task only once.
+        let engine = activeEngine
+        activeEngine = nil
+        await engine?.cancel()
+        guard isCurrent(generation) else { return }
         readingTask = nil
         currentGeneration = nil
         activeConfiguration = nil
-        activeEngine = nil
         state = .failed(error)
         AppLogger.speech.error("Read failed: \(error.errorDescription ?? "unknown")")
         // Keep recovery information available until the next read or an

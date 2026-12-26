@@ -25,6 +25,9 @@ actor FakeAudioPlayer: AudioPlaying {
     private(set) var stopCount = 0
     private(set) var playbackSpeeds: [Double] = []
     private var activeSession: UUID?
+    private let failEnqueue: Bool
+
+    init(failEnqueue: Bool = false) { self.failEnqueue = failEnqueue }
 
     func startSession(_ id: UUID, speed: Double) async throws {
         activeSession = id
@@ -34,6 +37,7 @@ actor FakeAudioPlayer: AudioPlaying {
 
     func enqueue(_ chunk: SpeechAudioChunk, session: UUID) async throws {
         guard session == activeSession else { return }
+        if failEnqueue { throw UserFacingSpeechError.audioDeviceUnavailable }
         enqueuedChunks.append((session, chunk.index))
     }
 
@@ -64,9 +68,12 @@ actor GatedEngine: SpeechEngine {
     let chunkDelay: Duration
     let holdPreparation: Bool
     private var preparation: CheckedContinuation<Void, Never>?
+    private let holdCancellation: Bool
+    private var cancellation: CheckedContinuation<Void, Never>?
 
     init(chunkCount: Int = 3, chunkDelay: Duration = .milliseconds(20), handlesSpeechSpeed: Bool = false,
-         holdPreparation: Bool = false) {
+         holdPreparation: Bool = false, holdCancellation: Bool = false) {
+        self.holdCancellation = holdCancellation
         self.chunkCount = chunkCount
         self.chunkDelay = chunkDelay
         self.handlesSpeechSpeed = handlesSpeechSpeed
@@ -107,7 +114,12 @@ actor GatedEngine: SpeechEngine {
 
     func cancel() async {
         cancelCount += 1
+        if holdCancellation && cancelCount == 1 {
+            await withCheckedContinuation { cancellation = $0 }
+        }
     }
+
+    func releaseCancellation() { cancellation?.resume(); cancellation = nil }
 
     private func record(_ configuration: SpeechConfiguration, text: String) {
         receivedConfigurations.append(configuration)
@@ -466,6 +478,31 @@ final class SpeechCoordinatorTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(cancels, 1)
         let enqueued = await player.enqueuedChunks
         XCTAssertLessThan(enqueued.count, 50, "generation should have been cut short")
+    }
+
+    func testPlaybackFailureDrainsDecoderBeforeFailureOrQuit() async throws {
+        for quit in [false, true] {
+            let engine = GatedEngine(holdCancellation: true)
+            let coordinator = makeCoordinator(player: FakeAudioPlayer(failEnqueue: true), engine: engine)
+            coordinator.speakSample("Synthetic audio failure.")
+            let deadline = Date().addingTimeInterval(5)
+            while await engine.cancelCount == 0 {
+                guard Date() < deadline else { return XCTFail("Decoder cancellation did not start") }
+                await Task.yield()
+            }
+            XCTAssertEqual(coordinator.state, .generating)
+            let drain = quit ? coordinator.prepareForTermination() : nil
+            if quit {
+                XCTAssertNotNil(drain)
+                XCTAssertEqual(coordinator.state, .stopping)
+            }
+            await engine.releaseCancellation()
+            await drain?.value
+            try await waitUntil { !coordinator.state.isBusy }
+            XCTAssertEqual(coordinator.state, quit ? .idle : .failed(.audioDeviceUnavailable))
+            let cancellations = await engine.cancelCount
+            XCTAssertEqual(cancellations, 1)
+        }
     }
 
     func testQuitJoinsPendingWorkAndPreventsNewReads() async throws {
