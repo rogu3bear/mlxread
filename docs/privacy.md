@@ -23,6 +23,13 @@ assets, deliver updates, and support users.
   between. A clipboard manager or same-user process may still observe the
   temporary selection during that fallback window.
 
+- **Reading existing clipboard text is optional and off by default.** This
+  replaces Command-C. When you request a read and Accessibility reports no
+  selection or an unsupported element, MLXRead can speak earlier clipboard
+  text, including sensitive text. It skips concealed or transient items,
+  but apps may omit these markers. It sends no keys and leaves the clipboard
+  unchanged. Permission denial and an unavailable app never trigger this mode.
+
 ## Network use
 
 The app can make these outbound requests:

@@ -91,6 +91,40 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(settings.maximumSelectionLength, Constants.selectionLengthBounds.upperBound)
     }
 
+    func testConflictingClipboardPreferencesDoNotEnablePassiveReads() {
+        defaults.set(true, forKey: Constants.DefaultsKey.clipboardFallbackEnabled)
+        defaults.set(true, forKey: Constants.DefaultsKey.rawClipboardFallbackEnabled)
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertTrue(settings.clipboardFallbackEnabled)
+        XCTAssertFalse(settings.rawClipboardFallbackEnabled)
+        XCTAssertFalse(defaults.bool(forKey: Constants.DefaultsKey.rawClipboardFallbackEnabled))
+    }
+
+    func testClipboardFallbackModesAreMutuallyExclusive() {
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertTrue(settings.clipboardFallbackEnabled)
+        XCTAssertFalse(settings.rawClipboardFallbackEnabled)
+
+        // Enabling the raw mode turns off the ⌘C mode.
+        settings.rawClipboardFallbackEnabled = true
+        XCTAssertFalse(settings.clipboardFallbackEnabled)
+        XCTAssertTrue(settings.rawClipboardFallbackEnabled)
+
+        // And vice versa.
+        settings.clipboardFallbackEnabled = true
+        XCTAssertFalse(settings.rawClipboardFallbackEnabled)
+        XCTAssertTrue(settings.clipboardFallbackEnabled)
+    }
+
+    func testRawClipboardFallbackExclusivityPersists() {
+        let settings = AppSettings(defaults: defaults)
+        settings.rawClipboardFallbackEnabled = true
+
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertFalse(reloaded.clipboardFallbackEnabled)
+        XCTAssertTrue(reloaded.rawClipboardFallbackEnabled)
+    }
+
     func testSpeechConfigurationReflectsModel() {
         let settings = AppSettings(defaults: defaults)
         settings.selectedModelID = ModelManifest.soprano.id
@@ -632,6 +666,18 @@ final class EnginePreparationTests: XCTestCase {
         // reentrancy issues and that prepare is idempotent for callers.
         let calls = await engine.prepareCallCount
         XCTAssertEqual(calls, 8)
+    }
+
+    func testMockGenerationInsertsSilenceBetweenParagraphs() async throws {
+        let engine = MockSpeechEngine(chunkDelay: .zero, secondsPerChunk: 0.1)
+        var chunks: [SpeechAudioChunk] = []
+        for try await chunk in engine.generate(text: "One.\n\nTwo.", configuration: SpeechConfiguration()) {
+            chunks.append(chunk)
+        }
+        XCTAssertEqual(chunks.map(\.index), [0, 1, 2])
+        XCTAssertEqual(chunks[1].duration, ChunkPause.paragraph.seconds, accuracy: 0.001)
+        XCTAssertTrue(chunks[1].samples.allSatisfy { $0 == 0 })
+        XCTAssertFalse(chunks[2].samples.allSatisfy { $0 == 0 }, "no trailing silence after the last chunk")
     }
 
     func testMockGenerationCancellation() async throws {

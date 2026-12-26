@@ -147,20 +147,26 @@ actor NativeMLXSpeechEngine: SpeechEngine {
             guard let model else {
                 throw UserFacingSpeechError.modelLoadFailed
             }
+            // The player applies speed to every model except Kokoro, so only
+            // Kokoro's inserted pauses need shortening here.
+            var pauseScale = 1.0
             if let kokoro = model as? KokoroModel {
                 // Let the model adjust phoneme durations before generating audio.
                 // Soprano has no equivalent; its rate stays in the audio player.
-                kokoro.speed = Float(configuration.speed.isFinite ? min(max(configuration.speed, 0.5), 2.0) : 1.0)
+                let speed = configuration.speed.isFinite ? min(max(configuration.speed, 0.5), 2.0) : 1.0
+                kokoro.speed = Float(speed)
+                pauseScale = 1 / speed
             }
-            let pieces = TextChunker.chunk(text)
+            let pieces = TextChunker.chunks(text, cancelled: { request.isCancelled })
+            try request.checkCancellation()
             AppLogger.speech.info("Generating \(pieces.count) chunk(s), \(text.count) chars total")
-            var index = 0
+            var output = SpeechChunkSequence(sampleRate: Double(model.sampleRate), pauseScale: pauseScale)
             let voice = model is Qwen3TTSModel ? configuration.qwenVoicePrompt
                 : modelInfo.supportsVoices ? (configuration.voice ?? modelInfo.defaultVoice) : nil
             for piece in pieces {
                 try request.checkCancellation()
                 let stream = model.generateStream(
-                    text: piece,
+                    text: piece.text,
                     voice: voice,
                     refAudio: nil,
                     refText: nil,
@@ -175,16 +181,11 @@ actor NativeMLXSpeechEngine: SpeechEngine {
                     if request.isCancelled { continue }
                     if case .audio(let audio) = event {
                         let samples: [Float] = audio.asArray(Float.self)
-                        guard !samples.isEmpty else { continue }
-                        continuation.yield(SpeechAudioChunk(
-                            samples: samples,
-                            sampleRate: Double(model.sampleRate),
-                            index: index
-                        ))
-                        index += 1
+                        if !request.isCancelled { output.append(samples) { continuation.yield($0) } }
                     }
                 }
                 try request.checkCancellation()
+                output.finishPiece(piece.pauseAfter)
             }
             Memory.clearCache()
             continuation.finish()

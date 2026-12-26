@@ -196,6 +196,9 @@ Details in [website/README.md](website/README.md).
 - **"No selected text was found"** — the frontmost app reported no
   selection. For apps without Accessibility text (some Electron apps,
   protected fields), enable the clipboard fallback in Settings → General.
+  For terminal selections that only support manual copying, enable “Use
+  clipboard contents” instead. Copy the intended passage before requesting
+  a read. Without a readable selection, older private text may be spoken.
 - **"does not expose its selection"** — AX failed and the fallback is
   disabled or also failed. Secure input fields intentionally block both.
 - **Model download failed** — retry from Settings → Models; partial
