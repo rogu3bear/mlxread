@@ -31,6 +31,8 @@ final class SpeechCoordinator {
 
     private var currentGeneration: UUID?
     private var readingTask: Task<Void, Never>?
+    private var stoppingTask: Task<Void, Never>?
+    private var terminating = false
     private var activeEngine: (any SpeechEngine)?
     private var lastAvailability: SpeechState?
 
@@ -70,6 +72,7 @@ final class SpeechCoordinator {
     }
 
     func beginReadingSelection() {
+        guard !terminating else { return }
         refreshAvailability(clearFailure: true)
         switch state {
         case .idle, .failed:
@@ -85,7 +88,7 @@ final class SpeechCoordinator {
 
     /// Settings "test phrase" playback; skips selection capture.
     func speakSample(_ text: String, configuration: SpeechConfiguration? = nil) {
-        guard !state.isBusy else { return }
+        guard !terminating, !state.isBusy else { return }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let configuration = configuration ?? configurationProvider()
         if let gated = sampleAvailabilityCheck(configuration) {
@@ -105,18 +108,25 @@ final class SpeechCoordinator {
         activeConfiguration = nil
         let engine = activeEngine
         activeEngine = nil
-        Task { [player] in
+        stoppingTask = Task { [player] in
             task?.cancel()
             await player.stopImmediately()
             await engine?.cancel()
             await task?.value
-            await MainActor.run {
-                if self.state == .stopping {
-                    self.state = .idle
-                    self.refreshAvailability()
-                }
+            self.stoppingTask = nil
+            if self.state == .stopping {
+                self.state = .idle
+                self.refreshAvailability()
             }
         }
+    }
+
+    /// MLX can still be encoding the next chunk after playback has stopped.
+    /// Join the existing stop if Quit arrives during cancellation.
+    func prepareForTermination() -> Task<Void, Never>? {
+        terminating = true
+        stop()
+        return stoppingTask
     }
 
     // MARK: - Reading pipeline

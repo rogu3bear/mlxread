@@ -91,16 +91,15 @@ and generation.
 
 ## Cancellation path (`stop()` / second ⌥⎋)
 
-1. coordinator flips to `.stopping`, invalidates the generation UUID;
-2. reading task is cancelled (Swift structured cancellation reaches the
-   engine's token loop — Soprano checks per token, Kokoro per forward pass);
-3. `engine.cancel()` cancels the generation task explicitly;
-4. `player.stopImmediately()` stops the node (clears every scheduled
-   buffer), stops the engine, resets the queue epoch;
-5. state returns to `.idle`.
+1. The coordinator enters `.stopping`, invalidates the generation UUID and
+   cancels the reading task.
+2. `player.stopImmediately()` stops playback and resets the queue epoch.
+3. `engine.cancel()` waits for active synthesis and preparation to drain.
+4. The coordinator joins the reading task, returns to idle and refreshes availability.
 
-Playback ceases in step 4 regardless of how long the model takes to notice
-cancellation; stale chunks are dropped by the UUID/session gates.
+Quit disables the shortcut and prevents new reads. AppKit defers termination
+until this same stop task finishes so MLX cannot tear down Metal while the next
+chunk is still encoding.
 
 ## Layers and ownership
 

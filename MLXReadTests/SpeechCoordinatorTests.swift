@@ -468,6 +468,45 @@ final class SpeechCoordinatorTests: XCTestCase {
         XCTAssertLessThan(enqueued.count, 50, "generation should have been cut short")
     }
 
+    func testQuitJoinsPendingWorkAndPreventsNewReads() async throws {
+        for alreadyStopping in [false, true] {
+            let engine = GatedEngine(holdPreparation: true)
+            let player = FakeAudioPlayer()
+            let coordinator = makeCoordinator(player: player, engine: engine)
+            coordinator.speakSample("Synthetic quit test.")
+            let deadline = Date().addingTimeInterval(5)
+            while await engine.prepareCount == 0 {
+                guard Date() < deadline else { return XCTFail("Preparation did not start") }
+                await Task.yield()
+            }
+            if alreadyStopping { coordinator.stop() }
+            let drain = try XCTUnwrap(coordinator.prepareForTermination())
+            XCTAssertEqual(coordinator.state, .stopping)
+            var completed = false
+            let waiter = Task {
+                await drain.value
+                completed = true
+            }
+            while await player.stopCount == 0 {
+                guard Date() < deadline else { return XCTFail("Playback did not stop") }
+                await Task.yield()
+            }
+            await Task.yield()
+            XCTAssertFalse(completed)
+            let stops = await player.stopCount
+            XCTAssertEqual(stops, 1)
+            await engine.releasePreparation()
+            await waiter.value
+            XCTAssertTrue(completed)
+            XCTAssertNil(coordinator.prepareForTermination())
+            coordinator.toggle()
+            coordinator.speakSample("No new work while quitting.")
+            XCTAssertEqual(coordinator.state, .idle)
+            let cancellations = await engine.cancelCount
+            XCTAssertEqual(cancellations, 1)
+        }
+    }
+
     func testRepeatedStopKeepsPreparationOwnedUntilItCompletes() async throws {
         let player = FakeAudioPlayer()
         let original = GatedEngine(holdPreparation: true)

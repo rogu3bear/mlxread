@@ -70,6 +70,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppLogger.app.info("MLXRead launched (mock engine: \(self.appState.usesMockEngine))")
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !Self.isRunningTests else { return .terminateNow }
+        appState.shutdown()
+        guard let drain = appState.coordinator.prepareForTermination() else { return .terminateNow }
+        Task { @MainActor in
+            await drain.value
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         appState.shutdown()
     }
