@@ -1,5 +1,135 @@
 # Testing
 
+## Shortcut recovery acceptance — 2026-10-22
+
+James requested implementation of SR-01–SR-17 for the shortcut-unavailable
+portion of US-3. The local change starts from
+`69f82bdd16788a3e0348a4625c17233c89efc70c`. **Acceptance remains open:**
+service tests and a signed build do not establish all of the required native
+menu, keyboard, VoiceOver, and audible-reading outcomes.
+
+Implemented behavior:
+
+- The menu reports shortcut health separately from reading status, offers
+  Retry Shortcut after exhaustion, and leaves eligible menu reading available
+  during recovery. App activation observes permission without restarting an
+  exhausted retry. A real permission change still allows bounded recovery.
+- A known unavailable shortcut has a static menu-bar attention symbol and
+  explanatory help, including when another reading is active. Existing Stop
+  controls remain available through the menu.
+- Selection requests check current permission and locally validated assets,
+  then recheck after capture and preparation suspend. Rejected requests provide
+  direct Permissions or Models destinations. Missing selections explain how to
+  select accessible text in the source app and explicitly try again.
+- Reading failures remain visible across unrelated availability refreshes.
+  Model-load and synthesis errors use fixed categories; raw dependency error
+  descriptions cannot echo a passage into status or diagnostics.
+
+**Completed checks.** The last complete signed `script/test.sh` run executed
+120 tests: **105 passed, 15 optional tests skipped, 0 failures**. This included
+11 new regressions for recovery, saved preferences, stale permission/assets,
+Stop, and privacy. The privacy test completed, failed, and stopped readings
+with unique public markers; it checked status, preferences, both decompressed
+diagnostic files, and the constructed report payload. It sent no report.
+These tests use controlled capture/engine doubles and do not prove real text
+capture or spoken output.
+
+Direct native inspection reproduced an Accessibility recursion crash in the
+first Permissions rendering. Replacing the nested Label override with native
+LabeledContent resolved that crash; the corrected Permissions screen was
+read back and visually inspected. It reported **Not granted** on this Mac.
+The development app's Developer ID designated requirement matches the
+installed app's requirement, and deep strict signature verification passed.
+Matching signatures did not itself establish an Accessibility grant.
+
+**Direct native follow-up.** On the unchanged application source, Pocket/Alba
+at the saved 1.1× pace loaded its real local model and reached Speaking while
+selection access remained ungranted. Stop preview changed Speaking → Stopping
+at `05:14:08.097` and returned to the permission gate at `05:14:08.142` CDT:
+45 ms between logged coordinator states, not a measured acoustic latency.
+The public preview marker was absent from the captured app-subsystem logs.
+Further public previews completed naturally. The model, voice, language, and
+pace remained Pocket/Alba/English (US)/1.1× in native readback; the default
+preview passage was restored before quitting the task's development instance.
+
+The macOS MenuBarAgent surface exposed MLXRead's actual status menu. Read
+Selection was disabled with a selection-access explanation, and Open
+Permissions reached the native Permissions tab in one activation. Stop was
+enabled while the real preview was Speaking. Keyboard Stop remains unresolved:
+one short preview ended before the attempt, and a longer repeat remained
+Speaking after attempted Down/Return and Command-period input. The cause has
+not been fully isolated. A follow-up using MLXRead itself as the keyboard target
+visibly inserted a newline into the preview editor while Speaking; that attempt
+did not exercise menu keyboard navigation. Activating the menu's Stop action
+directly did work, with Speaking → Stopping at `05:32:54.178` and the permission
+gate restored at `05:32:54.231` CDT (53 ms between logged states). The tool
+reported `Screenshot unavailable for /System/Library/CoreServices/MenuBarAgent.app.`,
+so visible menu focus was not inspected. These are partial native results;
+they do not close the selected-text, shortcut-unavailable, or keyboard criteria.
+
+**Current verification limits.** After the last complete unit run, one further
+regression and its fix preserve exhausted retry state across app activation;
+the privacy preference assertion was also narrowed to the actual no-marker
+contract so unrelated updater preferences cannot cause a false failure.
+Those changes compiled and signed. Their final unit execution was interrupted
+while awaiting XCTest session establishment; no final-run tests executed.
+The separate `script/test.sh --ui` attempt
+failed before either UI test executed:
+
+```text
+Timed out while enabling automation mode.
+```
+
+A process sample showed `testmanagerd` waiting in
+`XAMLocalAuthenticationProvider.authorizationWithError` →
+`LAContext.evaluatePolicy`. The final unit host was waiting in
+`XCTestDriver._prepareTestConfigurationAndIDESession`. This is test-service
+authorization evidence, not a failing application assertion. Complete the
+macOS authentication prompt before another native test attempt. Real selection
+and shortcut checks also require approved Accessibility access for MLXRead.
+Neither permission was changed during these checks. The waiting test invocation
+was cancelled with its receipt retained; its app/test processes stopped and its
+8 GB growth reservation was released. The shared test service and authorization
+state were preserved.
+
+| Criterion | Evidence obtained | Remaining acceptance proof |
+| --- | --- | --- |
+| SR-01: Read Selection with shortcut unavailable | Coordinator/service test passes with saved configuration | Real selected passage through the native menu and audible output |
+| SR-02: Starting during pending retry | Service transition test passes | Native visible and accessible pending state |
+| SR-03: Active after successful retry | Service transition test passes | Real event-tap recovery and native status |
+| SR-04: New selection through recovered shortcut | Fresh capture and exact new engine input verified with doubles | Real Option–Escape from the source app |
+| SR-05: Menu reading during pending recovery | Reading completes while service remains Starting | Native menu and real speech during recovery |
+| SR-06: No automatic replay | Recovery starts no new capture or playback in tests | Real recovery without a fresh reading action |
+| SR-07: Preserve model, voice, language, pace | Stored values and reload pass for both successful and failed retries | Native retry flow with the same saved values |
+| SR-08: Failed retry offers another retry | Bounded failure state passes; menu action implemented | Native failed retry and keyboard activation; final app-activation regression run |
+| SR-09: No-selection recovery | No-selection/error behavior passes; menu instructions implemented | Native menu explanation and no audible output |
+| SR-10: Revoked permission rejects stale readiness | Fresh trust gate, stale request, and suspension races pass; native missing-access explanation and Open Permissions destination verified | Native revocation after a menu displayed Read Selection as available |
+| SR-11: Missing assets reject stale readiness | Real temporary files removed after Ready; validation blocks without reacquisition; suspension races pass | Native stale-menu request and Open Models route |
+| SR-12: Retain synthesis failure | Echoing engine failure survives unchanged availability refreshes | Native menu failure remains visible |
+| SR-13: Closed-menu attention within two seconds | Observable static icon and explanatory help implemented | Timed native menu-bar observation after reported failure |
+| SR-14: Stop without late audio or restart | Player/session tests pass; real Pocket preview, Stop preview, and native menu Stop verified with logged state transitions | Menu Stop during selected-text reading with shortcut unavailable; physical output observation |
+| SR-15: Keyboard actions and visible focus | Native controls exist; Stop enabled during real playback; UI test compiles | Keyboard-only Read, Retry, and Stop with visible focus; resolve unconfirmed native key attempts |
+| SR-16: Text and VoiceOver status | Shared status text implemented; Permissions inspected in ungranted state | Active, Starting, and Unavailable readback with VoiceOver |
+| SR-17: No reading markers in status, persistence, diagnostics, payloads | Controlled complete/fail/stop regression passes, including actual ZIP inspection and pure payload construction | Real selected-marker runs and observation of app-originated writes/network data |
+
+The Debug-only `ShortcutRecoveryFixture` requires `MLXREAD_UITEST=1` together
+with `MLXREAD_UITEST_SHORTCUT=unavailable` or `recover`. It controls only
+shortcut installation failures. Permission checks, selected-text capture,
+local model loading, and playback remain production paths. It is absent from
+Release. The native UI test uses the unavailable fixture and checks either the
+permission route or the unavailable/retry controls, according to actual trust.
+
+Local receipts are under
+`.git/codex/recovery-evidence/2026-10-22/`: `native-tests-r4-privacy.log` is the
+last completed unit run, `native-tests-r3-ui.log` retains the UI startup failure,
+`native-tests-r5-final.log` records the final follow-up attempt, and
+`native-preview-stop.log`, `native-menu-stop.log`, and
+`native-manual-followup.json` retain the direct native follow-up. After three
+goal turns with the same live permission/authentication conditions, work is
+blocked at native acceptance pending those external actions. This work
+does not replace the installed app, publish a binary, or establish the broader
+PRD's participant-study or offline claims.
+
 The original baseline below was produced on 2026-07-11 on this machine: Apple Silicon
 (arm64), macOS 26.5.2, Xcode 26.6 (SDK macOS 26.5).
 

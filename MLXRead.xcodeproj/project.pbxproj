@@ -44,6 +44,7 @@
 		7CC37572A469C4B7689AEFAD /* PasteboardSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C23274D8CAD32524EDDF54F /* PasteboardSnapshot.swift */; };
 		8203A329D7F9DB71019D9065 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 90172C370DF8ABE948003889 /* Sparkle */; };
 		9629175DDCE2675C12026D91 /* MenuBarContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7280FF591E72E1FCACDE7EF1 /* MenuBarContent.swift */; };
+		9769E9C2408D838CDF59440A /* ShortcutRecoveryFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = D99A97449A660EFBBB0F418F /* ShortcutRecoveryFixture.swift */; };
 		977E7236543C83A864DD8BC4 /* ModelSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1298354B3FD30A1E761C4564 /* ModelSettingsView.swift */; };
 		A0326C94BE82EF8E62EED3B9 /* MLXReadProviderAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D333AF895E7E6188AA83E5A /* MLXReadProviderAudioUnit.swift */; };
 		A0EC607CB124A79B1ED294A4 /* GeneralSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 824519ABE904F5649814CC6C /* GeneralSettingsView.swift */; };
@@ -158,6 +159,7 @@
 		D3D811C008CAF0D3EF430760 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D61BC4058633B8926D8AB434 /* MLXReadUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MLXReadUITests.swift; sourceTree = "<group>"; };
 		D71BD18EC3D83EC1CF2A4649 /* TextChunkerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextChunkerTests.swift; sourceTree = "<group>"; };
+		D99A97449A660EFBBB0F418F /* ShortcutRecoveryFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutRecoveryFixture.swift; sourceTree = "<group>"; };
 		E123829B9DC23802AE94A6F9 /* TextNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextNormalizer.swift; sourceTree = "<group>"; };
 		E3A37B4AD4D8283006543AD9 /* SpeechCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechCoordinator.swift; sourceTree = "<group>"; };
 		E9ED612B0F698E5AC9256FBF /* SystemVoiceProvider.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SystemVoiceProvider.entitlements; sourceTree = "<group>"; };
@@ -357,6 +359,7 @@
 				05413F79F3E36CCF5FF78FDB /* AppError.swift */,
 				2CEE197894CDD223E0604AAB /* AppLogger.swift */,
 				2D5AD96E8ACF99358E73AD8E /* Constants.swift */,
+				D99A97449A660EFBBB0F418F /* ShortcutRecoveryFixture.swift */,
 			);
 			path = Support;
 			sourceTree = "<group>";
@@ -566,6 +569,7 @@
 				2F0E40933F42AFD30C36CC37 /* SelectedTextService.swift in Sources */,
 				71B2F69927D6B5A3C4FE33FF /* SelectionAccessService.swift in Sources */,
 				D6327E609D79A8CA5C72EFAB /* SettingsView.swift in Sources */,
+				9769E9C2408D838CDF59440A /* ShortcutRecoveryFixture.swift in Sources */,
 				473F561B95D25241938C4646 /* SpeechAudioChunk.swift in Sources */,
 				0C9C467AE946913610DADED2 /* SpeechConfiguration.swift in Sources */,
 				A92EF2C0FE1E3C433CFE1AC0 /* SpeechCoordinator.swift in Sources */,

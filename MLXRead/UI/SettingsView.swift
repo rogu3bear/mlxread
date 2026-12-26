@@ -1,27 +1,29 @@
 import SwiftUI
 
+enum SettingsTab: Hashable { case voice, general, models, permissions, report }
+
 struct SettingsView: View {
     var showSetup: () -> Void
-    @State private var selectedTab = Tab.voice
+    @Environment(AppState.self) private var appState
 
-    private enum Tab: Hashable { case voice, general, models, permissions, report }
     var body: some View {
-        TabView(selection: $selectedTab) {
+        @Bindable var appState = appState
+        TabView(selection: $appState.settingsTab) {
             VoiceSettingsView()
                 .tabItem { Label("Voice", systemImage: "person.wave.2") }
-                .tag(Tab.voice)
+                .tag(SettingsTab.voice)
             GeneralSettingsView(showSetup: showSetup)
                 .tabItem { Label("General", systemImage: "gearshape") }
-                .tag(Tab.general)
+                .tag(SettingsTab.general)
             ModelSettingsView()
                 .tabItem { Label("Models", systemImage: "internaldrive") }
-                .tag(Tab.models)
+                .tag(SettingsTab.models)
             PermissionView()
                 .tabItem { Label("Permissions", systemImage: "lock.shield") }
-                .tag(Tab.permissions)
+                .tag(SettingsTab.permissions)
             ReportProblemView()
                 .tabItem { Label("Report", systemImage: "exclamationmark.bubble") }
-                .tag(Tab.report)
+                .tag(SettingsTab.report)
         }
         .font(.body)
         .frame(width: 600, height: 680)

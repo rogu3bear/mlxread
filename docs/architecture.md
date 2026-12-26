@@ -124,8 +124,9 @@ entire pipeline is exercised without a model.
 Launch starts one monitor; onboarding and settings never register
 shortcuts. Each one-second check reads Accessibility trust and whether the
 shortcut is registered. An unregistered shortcut gets at most three
-attempts before an explicit retry is offered. Returning to the app or regaining
-permission starts a fresh attempt. Revocation unregisters the shortcut before notifying
+attempts before an explicit retry is offered. Regaining permission or choosing
+Retry Shortcut starts a fresh attempt. Returning to the app checks permission
+without restarting exhausted retries. Revocation unregisters the shortcut before notifying
 the speech coordinator. Shortcut recovery alone does not clear reading errors
 or stop previews. The shortcut is a registered system hotkey, not an event tap:
 with per-app access on macOS 27.3.1, an installed tap was reported to miss the

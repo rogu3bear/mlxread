@@ -165,11 +165,13 @@ final class SpeechCoordinator {
             }
 
             guard isCurrent(generation) else { return }
+            guard await revalidate(generation: generation, source: source) else { return }
             state = .preparing
             guard let engine = activeEngine, let configuration = activeConfiguration else { return }
             try await engine.prepare()
 
             guard isCurrent(generation) else { return }
+            guard await revalidate(generation: generation, source: source) else { return }
             state = .generating
             try await player.startSession(generation, speed: engine.handlesSpeechSpeed ? 1.0 : configuration.speed)
 
@@ -189,7 +191,7 @@ final class SpeechCoordinator {
 
             guard isCurrent(generation), !Task.isCancelled else { return }
             if !deliveredFirstChunk {
-                throw UserFacingSpeechError.synthesisFailed("the model produced no audio")
+                throw UserFacingSpeechError.synthesisFailed
             }
             await player.finishSession(generation)
             guard isCurrent(generation) else { return }
@@ -199,8 +201,32 @@ final class SpeechCoordinator {
         } catch let error as UserFacingSpeechError {
             await failCurrentRead(generation: generation, error: error)
         } catch {
-            await failCurrentRead(generation: generation, error: .synthesisFailed(error.localizedDescription))
+            // An engine can include the passage in an error description.
+            // Keep only a fixed error category at the presentation boundary.
+            await failCurrentRead(generation: generation, error: .synthesisFailed)
         }
+    }
+
+    /// Capture and model preparation both suspend. Recheck their prerequisites
+    /// before progressing; recovery never repeats the original read request.
+    private func revalidate(generation: UUID, source: ReadingSource) async -> Bool {
+        let gate: SpeechState?
+        switch source {
+        case .selectionCapture: gate = availabilityCheck()
+        case .fixedText:
+            gate = activeConfiguration.flatMap { sampleAvailabilityCheck($0) }
+        }
+        guard let gate else { return isCurrent(generation) }
+        await player.stopImmediately()
+        await activeEngine?.cancel()
+        guard isCurrent(generation) else { return false }
+        readingTask = nil
+        currentGeneration = nil
+        activeConfiguration = nil
+        activeEngine = nil
+        lastAvailability = availabilityCheck()
+        state = gate
+        return false
     }
 
     private func text(from result: SelectionCaptureResult) throws -> String {

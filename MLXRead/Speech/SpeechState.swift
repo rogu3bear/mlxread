@@ -36,7 +36,7 @@ enum SpeechState: Equatable {
         case .generating: return "Preparing speech…"
         case .playing: return "Speaking"
         case .stopping: return "Stopping…"
-        case .failed: return "Couldn’t read · open Settings"
+        case .failed: return "Couldn’t read"
         }
     }
 }

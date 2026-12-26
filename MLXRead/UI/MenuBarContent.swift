@@ -7,10 +7,14 @@ struct MenuBarContent: View {
     @Environment(SelectionAccessService.self) private var permissions
     @Environment(UpdateService.self) private var updates
     @Environment(AppState.self) private var appState
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Group {
             Text(statusLine)
+            Text("Shortcut: \(permissions.shortcutStatus.text)")
+
+            recoveryContent
 
             if coordinator.lastReadWasTruncated {
                 Text("Selection shortened to limit")
@@ -31,6 +35,11 @@ struct MenuBarContent: View {
             }
             .keyboardShortcut(".")
             .disabled(!coordinator.state.isBusy)
+
+            if permissions.shortcutNeedsRetry {
+                Button("Retry Shortcut") { permissions.retryShortcut() }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+            }
 
             Divider()
 
@@ -96,10 +105,43 @@ struct MenuBarContent: View {
     }
 
     private var statusLine: String {
+        if case .failed = coordinator.state { return coordinator.state.displayName }
+        if coordinator.state.isBusy { return coordinator.state.displayName }
         if case .downloading(let fraction) = modelStore.state(for: settings.selectedModel) {
             return "Downloading voice · \(Int(max(0, min(1, fraction)) * 100))%"
         }
         return coordinator.state.displayName
+    }
+
+    @ViewBuilder
+    private var recoveryContent: some View {
+        switch coordinator.state {
+        case .permissionRequired, .failed(.accessibilityPermissionMissing):
+            Text("Selection access is required.")
+            Button("Open Permissions…") { showSettings(.permissions) }
+        case .modelRequired, .failed(.modelFilesIncomplete), .failed(.modelLoadFailed):
+            Text("Voice assets are unavailable.")
+            Button("Open Models…") { showSettings(.models) }
+        case .voiceRequired, .failed(.incompatibleVoice):
+            Text("Choose a compatible voice.")
+            Button("Open Voice Settings…") { showSettings(.voice) }
+        case .failed(.noSelectionFound), .failed(.selectionNotExposed), .failed(.clipboardFallbackFailed):
+            Text("No accessible text was found.")
+            Text("Return to the source app.")
+            Text("Select accessible text.")
+            Text("Then choose Read Selection.")
+        case .failed:
+            Text("Reading failed. Try again.")
+        default:
+            if permissions.shortcutNeedsRetry {
+                Text("Read Selection still works.")
+            }
+        }
+    }
+
+    private func showSettings(_ tab: SettingsTab) {
+        appState.settingsTab = tab
+        openSettings()
     }
 
     private var modelBinding: Binding<String> {

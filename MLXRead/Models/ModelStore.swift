@@ -34,10 +34,17 @@ final class ModelStore {
     }
 
     func availability(for model: ModelInfo, voice: String?, language: String? = nil) -> SpeechState? {
-        guard state(for: model) == .downloaded else { return .modelRequired }
+        // The menu's cached Ready state is not authority to use missing files.
+        // Validation reads only the local snapshot and never starts a download.
+        guard state(for: model) == .downloaded,
+              model.downloads.allSatisfy({ validate($0) }) else { return .modelRequired }
         if model.supportsVoices {
+            // A valid selection also proves that the catalog isn't empty.
+            // Only search for alternatives when the requested voice is missing.
             guard let voice = voice ?? model.defaultVoice,
-                  hasVoice(voice, for: model) else { return .voiceRequired }
+                  hasVoice(voice, for: model) else {
+                return hasVoice(nil, for: model) ? .voiceRequired : .modelRequired
+            }
             guard model.canRead(voice: voice, language: model.readingLanguage(voice: voice, requested: language)) else {
                 return .voiceRequired
             }
@@ -71,7 +78,7 @@ final class ModelStore {
     /// offering a preview; synthesis errors still belong to the speech engine.
     func validate(_ model: ModelInfo) -> Bool {
         guard model.downloads.allSatisfy({ validate($0) }) else { return false }
-        return !model.supportsVoices || !availableVoices(for: model).isEmpty
+        return !model.supportsVoices || hasVoice(nil, for: model)
     }
 
     private func validate(_ asset: ModelAsset) -> Bool {
@@ -163,19 +170,20 @@ final class ModelStore {
 
     // MARK: - Voices and disk usage
 
-    private func hasVoice(_ voice: String, for model: ModelInfo) -> Bool {
+    /// A nil ID asks whether any valid voice remains on disk.
+    private func hasVoice(_ voice: String?, for model: ModelInfo) -> Bool {
         switch model.voiceCatalog {
         case .single: return false
-        case .presets(let voices): return voices.contains { $0.id == voice }
+        case .presets(let voices): return voices.contains { voice == nil || $0.id == voice }
         case .files(let subdirectory, _):
             // Match directory entries even on case-insensitive volumes. Never
             // use a saved ID as a path or inspect unrelated voices' metadata.
             let folder = directory(for: model).appendingPathComponent(subdirectory, isDirectory: true)
-            guard !voice.isEmpty,
+            guard voice != "",
                   let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return false }
-            let expected = voice + ".safetensors"
+            let expected = voice.map { $0 + ".safetensors" }
             return names.contains { name in
-                guard name == expected else { return false }
+                if let expected, name != expected { return false }
                 let file = folder.appendingPathComponent(name, isDirectory: false)
                 return file.pathExtension == "safetensors" && isNonemptyFile(file)
             }

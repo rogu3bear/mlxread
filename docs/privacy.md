@@ -10,8 +10,10 @@ assets, deliver updates, and support users.
   → normalize → chunk → model → PCM and is released with the reading task.
   Nothing writes it to disk; the models directory contains model assets only.
 - **Reading content is never logged.** `AppLogger` records lengths, counts,
-  durations, states, and error descriptions. The invariant applies to every log
-  line included in a diagnostic report.
+  durations, states, and fixed reading-error categories. Raw model-load and
+  synthesis error descriptions are discarded because a dependency may echo
+  its input. The invariant applies to every log line included in a diagnostic
+  report.
 - **Captured text is not displayed.** Voice settings has an editable preview
   passage that stays in memory. It is never populated from captured selections
   and is never saved to preferences or included in diagnostics.
