@@ -52,14 +52,16 @@ final class IntegrationTests: XCTestCase {
         return chunks
     }
 
-    private func assertValidAudio(_ chunks: [SpeechAudioChunk], expectedRate: Double, file: StaticString = #filePath, line: UInt = #line) {
+    private func assertValidAudio(_ chunks: [SpeechAudioChunk], expectedRate: Double, allowPauses: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(chunks.isEmpty, "no audio produced", file: file, line: line)
         for chunk in chunks {
             XCTAssertEqual(chunk.sampleRate, expectedRate, file: file, line: line)
             XCTAssertFalse(chunk.samples.isEmpty, file: file, line: line)
-            XCTAssertFalse(chunk.samples.allSatisfy { $0 == 0 }, "audio is pure silence", file: file, line: line)
+            if !allowPauses { XCTAssertFalse(chunk.samples.allSatisfy { $0 == 0 }, file: file, line: line) }
             XCTAssertTrue(chunk.samples.allSatisfy { $0.isFinite }, "audio contains NaN/inf", file: file, line: line)
         }
+        // Inserted pauses are silent chunks; the read as a whole must not be.
+        XCTAssertFalse(chunks.allSatisfy { $0.samples.allSatisfy { $0 == 0 } }, "audio is pure silence", file: file, line: line)
     }
 
     // MARK: - Soprano
@@ -162,6 +164,24 @@ final class IntegrationTests: XCTestCase {
         let chunks = try await collectChunks(engine: engine, text: text, configuration: SpeechConfiguration(voice: "af_heart"))
         XCTAssertGreaterThanOrEqual(chunks.count, 2, "paragraphs should synthesize as separate chunks")
         XCTAssertEqual(chunks.map(\.index), Array(0..<chunks.count), "chunk indices must be ordered")
+    }
+
+    /// Uses only the installed Kokoro fixture. No model downloads or audio files.
+    func testKokoroPausesBetweenParagraphsAndListItems() async throws {
+        let available = await MainActor.run {
+            ModelStore().availability(for: ModelManifest.kokoro, voice: "af_heart") == nil
+        }
+        try XCTSkipUnless(available, "Requires local Kokoro and Heart")
+        let engine = NativeMLXSpeechEngine(modelInfo: ModelManifest.kokoro)
+        try await engine.prepare()
+        let text = "Garden notes\nThe garden has three trees.\n\n- Maple\n- Birch\n- Oak\nEnd of notes."
+        let chunks = try await collectChunks(engine: engine, text: text, configuration: SpeechConfiguration(voice: "af_heart"))
+        assertValidAudio(chunks, expectedRate: 24_000, allowPauses: true)
+        let silent = chunks.filter { $0.samples.allSatisfy { $0 == 0 } }
+        XCTAssertEqual(silent.map(\.samples.count), [6000, 14400, 6000, 6000, 6000])
+        XCTAssertEqual(chunks.map(\.index), Array(0..<chunks.count))
+        let last = try XCTUnwrap(chunks.last)
+        XCTAssertFalse(last.samples.allSatisfy { $0 == 0 })
     }
 
     // MARK: - Model download (network)

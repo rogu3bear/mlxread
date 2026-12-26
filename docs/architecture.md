@@ -89,6 +89,12 @@ chunk; MLXRead requests a 0.5-second streaming interval through the shared
 generation protocol. Actual first-audio latency still includes model loading
 and generation.
 
+Both engines delay a line pause (250 ms) or paragraph pause (600 ms) until
+the next piece produces audio. They reuse silence buffers per generation.
+Kokoro scales pauses by native speed. Other voices use player speed.
+Lowercase continuations join soft wraps. A hard wrap before a capitalized
+word may sound like a new line. No pause precedes or follows the read.
+
 ## Cancellation path (`stop()` / second ⌥⎋)
 
 1. The coordinator enters `.stopping`, invalidates the generation UUID and

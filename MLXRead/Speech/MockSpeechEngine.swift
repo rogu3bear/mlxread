@@ -35,8 +35,9 @@ actor MockSpeechEngine: SpeechEngine {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let pieces = TextChunker.chunk(text)
-                    for (index, piece) in pieces.enumerated() {
+                    var output = SpeechChunkSequence(sampleRate: rate)
+                    for chunk in TextChunker.chunks(text) {
+                        let piece = chunk.text
                         try Task.checkCancellation()
                         try await Task.sleep(for: delay)
                         // Pitch varies with chunk content so ordering is audible.
@@ -47,7 +48,9 @@ actor MockSpeechEngine: SpeechEngine {
                             let envelope = min(1.0, min(t / 0.02, (seconds - t) / 0.05))
                             return Float(sin(2 * .pi * frequency * t) * 0.25 * max(0, envelope))
                         }
-                        continuation.yield(SpeechAudioChunk(samples: samples, sampleRate: rate, index: index))
+                        try Task.checkCancellation()
+                        output.append(samples) { continuation.yield($0) }
+                        output.finishPiece(chunk.pauseAfter)
                     }
                     continuation.finish()
                 } catch {
