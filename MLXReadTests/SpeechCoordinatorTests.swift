@@ -458,3 +458,45 @@ final class SpeechCoordinatorTests: XCTestCase {
         XCTAssertEqual(prepares, 2, "prepare called per read; engine itself deduplicates real work")
     }
 }
+
+@MainActor
+final class VoiceAvailabilityTests: XCTestCase {
+    func testLookupMatchesCatalogAcrossFileChanges() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let store = ModelStore(rootDirectory: root)
+        for model in [ModelManifest.kokoro, ModelManifest.pocket] {
+            let directory = store.directory(for: model)
+            let catalog = directory.appendingPathComponent(try XCTUnwrap(model.voiceCatalog.directory))
+            try files.createDirectory(at: catalog, withIntermediateDirectories: true)
+            for path in ["config.json", "tokenizer.json", "model.safetensors"] {
+                try Data("{}".utf8).write(to: directory.appendingPathComponent(path))
+            }
+            let voice = catalog.appendingPathComponent("demo.v2.safetensors")
+            try Data([1]).write(to: voice)
+            try Data([1]).write(to: catalog.appendingPathComponent("other.SAFETENSORS"))
+            try files.createSymbolicLink(at: catalog.appendingPathComponent("alias.safetensors"),
+                                         withDestinationURL: voice)
+            store.refreshAllStates()
+            XCTAssertEqual(store.state(for: model), .downloaded)
+
+            func check(_ present: Bool) {
+                let names = store.availableVoices(for: model)
+                for id in ["demo.v2", "alias", "DEMO.v2", "../model", "other", ""] {
+                    let available = store.availability(for: model, voice: id) == nil
+                    XCTAssertEqual(available, names.contains(id), id)
+                    XCTAssertEqual(available, present && ["demo.v2", "alias"].contains(id), id)
+                }
+            }
+
+            check(true)
+            try Data().write(to: voice)
+            check(false)
+            try files.removeItem(at: voice)
+            check(false)
+            try Data([1]).write(to: voice)
+            check(true)
+        }
+    }
+}

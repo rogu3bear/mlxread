@@ -37,7 +37,7 @@ final class ModelStore {
         guard state(for: model) == .downloaded else { return .modelRequired }
         if model.supportsVoices {
             guard let voice = voice ?? model.defaultVoice,
-                  availableVoices(for: model).contains(voice) else { return .voiceRequired }
+                  hasVoice(voice, for: model) else { return .voiceRequired }
             guard model.canRead(voice: voice, language: model.readingLanguage(voice: voice, requested: language)) else {
                 return .voiceRequired
             }
@@ -162,6 +162,25 @@ final class ModelStore {
     }
 
     // MARK: - Voices and disk usage
+
+    private func hasVoice(_ voice: String, for model: ModelInfo) -> Bool {
+        switch model.voiceCatalog {
+        case .single: return false
+        case .presets(let voices): return voices.contains { $0.id == voice }
+        case .files(let subdirectory, _):
+            // Match directory entries even on case-insensitive volumes. Never
+            // use a saved ID as a path or inspect unrelated voices' metadata.
+            let folder = directory(for: model).appendingPathComponent(subdirectory, isDirectory: true)
+            guard !voice.isEmpty,
+                  let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return false }
+            let expected = voice + ".safetensors"
+            return names.contains { name in
+                guard name == expected else { return false }
+                let file = folder.appendingPathComponent(name, isDirectory: false)
+                return file.pathExtension == "safetensors" && isNonemptyFile(file)
+            }
+        }
+    }
 
     func availableVoices(for model: ModelInfo) -> [String] {
         if case .presets(let voices) = model.voiceCatalog { return voices.map(\.id) }
