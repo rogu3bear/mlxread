@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboarding: OnboardingWindowController?
 
     /// True inside xcodebuild test hosting — services with global side
-    /// effects (event tap, prompts, HUD) stay off.
+    /// effects (shortcut, prompts, HUD) stay off.
     private static var isRunningTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }

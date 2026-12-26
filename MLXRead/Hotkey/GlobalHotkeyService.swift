@@ -1,5 +1,5 @@
-import AppKit
-import CoreGraphics
+import Carbon
+import Foundation
 
 protocol GlobalHotkeyControlling: AnyObject {
     var isRunning: Bool { get }
@@ -7,33 +7,32 @@ protocol GlobalHotkeyControlling: AnyObject {
     func stop()
 }
 
-/// Global Option–Escape interception via CGEventTap.
+/// Global Option–Escape via a registered system hotkey.
 ///
-/// - suppresses exactly the configured shortcut, passes everything else;
-/// - ignores key-repeat so holding the shortcut fires once;
-/// - re-enables the tap when macOS disables it (timeout / user input);
-/// - runs its own thread + run loop so a busy main thread cannot stall
-///   event delivery for other apps;
-/// - `stop()` fully tears the tap down (also called on app termination).
+/// Registration does not observe other keystrokes and does not depend on how
+/// macOS scopes keyboard-event access. An event tap does: with access granted
+/// per app on macOS 27.3.1, the tap was reported as installed but the shortcut
+/// did nothing, while a registered hotkey worked on the same Mac (issue #17).
 ///
-/// Creating the tap requires Accessibility trust; `start()` throws
-/// `UserFacingSpeechError.hotkeyInstallFailed` without it.
+/// - the system suppresses exactly the registered shortcut and nothing else;
+/// - holding the shortcut sends one press, not repeats;
+/// - registration is exclusive, so a shortcut owned by another app fails in
+///   `start()` instead of firing in both apps;
+/// - `stop()` unregisters it (also called on app termination).
+///
+/// Carbon hotkeys are not thread safe: call `start()` and `stop()` on the main
+/// thread. Presses arrive there too.
 final class GlobalHotkeyService: GlobalHotkeyControlling, @unchecked Sendable {
+    fileprivate static let hotkeyID = EventHotKeyID(signature: 0x4D4C_5852 /* MLXR */, id: 1)
+
     private let configuration: HotkeyConfiguration
     /// Invoked on the main queue when the shortcut fires.
     private let handler: @MainActor @Sendable () -> Void
 
-    private var tap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
-    private var threadRunLoop: CFRunLoop?
-    private let stateLock = NSLock()
+    private var hotkey: EventHotKeyRef?
+    private var eventHandler: EventHandlerRef?
 
-    var isRunning: Bool {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        guard let tap, threadRunLoop != nil else { return false }
-        return CFMachPortIsValid(tap) && CGEvent.tapIsEnabled(tap: tap)
-    }
+    var isRunning: Bool { hotkey != nil }
 
     init(
         configuration: HotkeyConfiguration = .optionEscape,
@@ -48,115 +47,73 @@ final class GlobalHotkeyService: GlobalHotkeyControlling, @unchecked Sendable {
     }
 
     func start() throws {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        if let tap, CFMachPortIsValid(tap) {
-            // A newly created tap is still attaching to its worker's run loop.
-            guard threadRunLoop != nil else { return }
-            CGEvent.tapEnable(tap: tap, enable: true)
-            if CGEvent.tapIsEnabled(tap: tap) { return }
+        if isRunning { return }
+
+        var eventType = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        var status = InstallEventHandler(
+            GetApplicationEventTarget(),
+            hotkeyPressedCallback,
+            1,
+            &eventType,
+            Unmanaged.passUnretained(self).toOpaque(),
+            &eventHandler
+        )
+        if status == noErr {
+            status = RegisterEventHotKey(
+                configuration.keyCode,
+                configuration.modifiers,
+                Self.hotkeyID,
+                GetApplicationEventTarget(),
+                OptionBits(kEventHotKeyExclusive),
+                &hotkey
+            )
         }
-        stopLocked()
-
-        let eventMask = CGEventMask(1 << CGEventType.keyDown.rawValue)
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: eventMask,
-            callback: hotkeyEventTapCallback,
-            userInfo: selfPtr
-        ) else {
+        guard status == noErr else {
+            stop()
+            AppLogger.hotkey.error("Shortcut registration failed: \(status, privacy: .public)")
             throw UserFacingSpeechError.hotkeyInstallFailed
         }
-
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
-            throw UserFacingSpeechError.hotkeyInstallFailed
-        }
-        self.tap = tap
-        self.runLoopSource = source
-
-        let thread = Thread { [weak self] in
-            guard let self else { return }
-            let runLoop = CFRunLoopGetCurrent()
-            self.stateLock.lock()
-            guard self.tap === tap else {
-                self.stateLock.unlock()
-                return
-            }
-            self.threadRunLoop = runLoop
-            CFRunLoopAddSource(runLoop, source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
-            self.stateLock.unlock()
-            CFRunLoopRun()
-            self.stateLock.lock()
-            if self.tap === tap { self.stopLocked() }
-            self.stateLock.unlock()
-        }
-        thread.name = "me.jkca.mlxread.eventtap"
-        thread.qualityOfService = .userInteractive
-        thread.start()
     }
 
     func stop() {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        stopLocked()
+        if let hotkey { UnregisterEventHotKey(hotkey) }
+        if let eventHandler { RemoveEventHandler(eventHandler) }
+        hotkey = nil
+        eventHandler = nil
     }
 
-    private func stopLocked() {
-        guard let tap else { return }
-        CGEvent.tapEnable(tap: tap, enable: false)
-        CFMachPortInvalidate(tap)
-        if let source = runLoopSource, let runLoop = threadRunLoop {
-            CFRunLoopRemoveSource(runLoop, source, .commonModes)
-            CFRunLoopStop(runLoop)
-        }
-        self.tap = nil
-        runLoopSource = nil
-        threadRunLoop = nil
-    }
-
-    // MARK: - Tap callback plumbing (called on the tap thread)
-
-    fileprivate func handle(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        switch type {
-        case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            stateLock.lock()
-            if let tap, CFMachPortIsValid(tap) {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            }
-            stateLock.unlock()
-            return Unmanaged.passUnretained(event)
-        case .keyDown:
-            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-            if configuration.matches(keyCode: keyCode, flags: event.flags) {
-                guard !isRepeat else { return nil } // swallow repeats silently
-                let handler = self.handler
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated { handler() }
-                }
-                return nil // suppress: this exact shortcut belongs to us
-            }
-            return Unmanaged.passUnretained(event)
-        default:
-            return Unmanaged.passUnretained(event)
+    fileprivate func pressed() {
+        let handler = self.handler
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { handler() }
         }
     }
 }
 
-/// C-convention trampoline for the event tap.
-private func hotkeyEventTapCallback(
-    proxy: CGEventTapProxy,
-    type: CGEventType,
-    event: CGEvent,
+/// C-convention trampoline for the hotkey event.
+private func hotkeyPressedCallback(
+    _: EventHandlerCallRef?,
+    event: EventRef?,
     userInfo: UnsafeMutableRawPointer?
-) -> Unmanaged<CGEvent>? {
-    guard let userInfo else { return Unmanaged.passUnretained(event) }
-    let service = Unmanaged<GlobalHotkeyService>.fromOpaque(userInfo).takeUnretainedValue()
-    return service.handle(proxy: proxy, type: type, event: event)
+) -> OSStatus {
+    guard let event, let userInfo else { return OSStatus(eventNotHandledErr) }
+    var pressedID = EventHotKeyID()
+    let status = GetEventParameter(
+        event,
+        EventParamName(kEventParamDirectObject),
+        EventParamType(typeEventHotKeyID),
+        nil,
+        MemoryLayout<EventHotKeyID>.size,
+        nil,
+        &pressedID
+    )
+    let expected = GlobalHotkeyService.hotkeyID
+    guard status == noErr, pressedID.signature == expected.signature, pressedID.id == expected.id else {
+        return OSStatus(eventNotHandledErr)
+    }
+    Unmanaged<GlobalHotkeyService>.fromOpaque(userInfo).takeUnretainedValue().pressed()
+    return noErr
 }

@@ -25,7 +25,7 @@ acknowledgement within a few days.
 
 In scope:
 
-- The macOS app: selection capture, the Option–Escape event tap, clipboard
+- The macOS app: selection capture, the Option–Escape hotkey, clipboard
   fallback, audio, model loading, local storage, and privilege boundaries.
 - Release and update integrity: Developer ID signing, notarization, Sparkle
   appcast configuration, and EdDSA verification.

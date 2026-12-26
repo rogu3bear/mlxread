@@ -3,6 +3,16 @@
 The original baseline below was produced on 2026-07-11 on this machine: Apple Silicon
 (arm64), macOS 26.5.2, Xcode 26.6 (SDK macOS 26.5).
 
+## Registered shortcut — 2026-12-24
+
+`GlobalHotkeyTests` registers a real, unused shortcut and delivers the system's
+hotkey event inside the test process. It covers one call per press, no call
+after stop, a collision, and registration again after permission returns. On
+macOS 27.3.1 (Xcode 27.3) these 5 tests and 7 of the 8 `SelectionAccessTests`
+passed in a standalone XCTest bundle built from the shortcut sources; the
+previous event-tap service failed 3 of the 5 tests. The full app test run and a
+real ⌥⎋ press in an installed build with per-app access were not run.
+
 ## Menu bar loading ring — 2026-09-07
 
 Native menu bar screenshots during a Pocket voice preview showed five distinct
