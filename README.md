@@ -238,8 +238,8 @@ Details in [website/README.md](website/README.md).
 - **Security:** see [SECURITY.md](SECURITY.md) — please report privately first.
 
 The contact/report backend is a small Cloudflare Worker in [`api/`](api/) that
-emails the maintainer over Cloudflare Email Routing; the maintainer address is
-never exposed to users.
+emails the public role address `info@mlxread.com` over Cloudflare Email Routing.
+Maildesk selects the private operator, whose address is never exposed to users.
 
 ## Licenses
 
