@@ -9,7 +9,7 @@ MLXRead links the following open-source Swift packages:
 | [mlx-swift-lm](https://github.com/ml-explore/mlx-swift-lm) | 3.31.4 | MIT — © Apple Inc. |
 | [swift-transformers](https://github.com/huggingface/swift-transformers) | 1.3.3 | Apache-2.0 — © Hugging Face |
 | [swift-huggingface](https://github.com/huggingface/swift-huggingface) | 0.9.0 | Apache-2.0 — © Hugging Face |
-| [Sparkle](https://github.com/sparkle-project/Sparkle) | 2.9.4 | MIT — © Andy Matuschak & the Sparkle contributors |
+| [Sparkle](https://github.com/sparkle-project/Sparkle) | 2.11.1 | MIT — © Andy Matuschak & the Sparkle contributors |
 | swift-collections, swift-numerics, swift-atomics, swift-system, swift-nio, swift-crypto, swift-asn1, swift-argument-parser, swift-syntax, Jinja, EventSource, yyjson | (resolved transitively) | Apache-2.0 / MIT — see each repository |
 
 ### Sparkle bundled components
