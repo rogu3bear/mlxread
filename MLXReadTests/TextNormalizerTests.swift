@@ -3,6 +3,23 @@ import XCTest
 
 final class TextNormalizerTests: XCTestCase {
 
+    func testPrintableTextRetainsOriginalLengthAfterCleanup() {
+        let input = "A ~0! "
+        XCTAssertEqual(TextNormalizer.normalize(input, maximumLength: 5),
+                       NormalizedText(text: "A ~0!", wasTruncated: false, originalLength: 6))
+        XCTAssertEqual(TextNormalizer.normalize("ab cdef ghij", maximumLength: 9),
+                       NormalizedText(text: "ab cdef", wasTruncated: true, originalLength: 12))
+    }
+
+    func testCleanupAfterLongPrintablePrefix() {
+        let prefix = String(repeating: "A", count: 20_000)
+        for suffix in ["  B ", " \u{7F}B", "\u{00A0}B", "\tB", " \u{200B}B"] {
+            let input = prefix + suffix
+            XCTAssertEqual(TextNormalizer.normalize(input, maximumLength: 20_002),
+                           NormalizedText(text: prefix + " B", wasTruncated: false, originalLength: input.count))
+        }
+    }
+
     func testLineEndingNormalization() {
         let result = TextNormalizer.normalize("one\r\ntwo\rthree", maximumLength: 1000)
         XCTAssertEqual(result.text, "one\ntwo\nthree")
