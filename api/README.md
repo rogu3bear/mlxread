@@ -36,6 +36,30 @@ Routing destination for this Worker before deployment. Prove both provider
 acceptance and terminal inbox receipt with a bounded form canary; a successful
 Worker invocation alone is not delivery proof.
 
+## Optional shared outbound allowance
+
+Unconfigured installations keep their existing behavior. To limit the two
+single-recipient endpoints, bind `MAIL_BUDGET` to a fresh 32-character lowercase
+hex grant ID, a colon and a decimal allowance from 1 to 30. This is a finite
+slice of an independently reconciled account budget. It never renews itself.
+Do not configure it until all writers have disjoint allocations and the
+previous 32 days of usage, pending operations and unknown outcomes are covered.
+
+Before activation, verify the private REPORTS bucket, lifecycle exclusions and
+conditional writes. All serving versions must use the same bucket and grant.
+The operator must provide `control/outbound-v1.json` with matching `grant` and numeric `limit`,
+`starts` and `expires` in Unix milliseconds (maximum 24 hours), and a `spent`
+array of opaque reservation IDs. Only a new, fully funded grant starts empty.
+The download endpoint accepts only report IDs, never control keys.
+
+A missing, invalid, stale or exhausted grant returns HTTP 503 before delivery.
+Each successful conditional update consumes one unit. Do not retry a provider
+call or refund a reservation after a timeout. Even a report storage failure can
+leave a charged unit. Reconcile outstanding work before replacing a grant.
+Keep the same limit, grant and latest object on rollback. Never restore an
+older counter, remove the binding to clear a hold, or roll back to an
+unmetered build while the limit is required.
+
 ## Develop and release
 
 Install dependencies and use the local emulator from this directory:

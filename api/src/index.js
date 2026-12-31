@@ -90,6 +90,45 @@ function bufToBase64(buf) {
   return btoa(bin);
 }
 
+// Each validated request has one fixed envelope recipient. The operator funds
+// one finite allowance across both routes and all live versions. This Worker
+// never creates, resets or refunds it, including after an ambiguous result.
+const CAPACITY_KEY = "control/outbound-v1.json";
+const held = () => json({ ok: false, error: "delivery_unavailable" }, 503);
+
+async function reserveMail(env) {
+  if (env.MAIL_BUDGET === undefined) return Infinity; // Existing deployments.
+  if (typeof env.MAIL_BUDGET !== "string") return 0;
+  const match = /^([a-f0-9]{32}):([1-9]|[12][0-9]|30)$/.exec(env.MAIL_BUDGET);
+  if (!match) return 0;
+  const [, grant, units] = match;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const obj = await env.REPORTS.get(CAPACITY_KEY);
+      if (!obj || typeof obj.etag !== "string" || !obj.etag) return 0;
+      const state = await obj.json();
+      const { starts, expires, spent, limit } = state;
+      const now = Date.now();
+      if (state.grant !== grant || limit !== Number(units) || !Number.isSafeInteger(starts) ||
+          !Number.isSafeInteger(expires) || starts > now || expires <= now ||
+          expires - starts > 86400000 || !Array.isArray(spent) ||
+          spent.length >= limit || new Set(spent).size !== spent.length ||
+          !spent.every(id => typeof id === "string" && /^[a-f0-9]{32}$/.test(id))) return 0;
+
+      const next = { grant, limit, starts, expires, spent: [...spent, randomId()] };
+      const result = await env.REPORTS.put(CAPACITY_KEY, JSON.stringify(next), {
+        onlyIf: { etagMatches: obj.etag },
+      });
+      if (result === null) continue; // Explicit precondition failure, no write.
+      if (typeof result?.etag !== "string" || !result.etag || result.etag === obj.etag) return 0;
+      return expires;
+    }
+  } catch {
+    // A lost response can mean the reservation committed. Never retry it.
+  }
+  return 0;
+}
+
 async function sendMail(env, { subject, replyTo, text, attachment }) {
   const msg = createMimeMessage();
   msg.setSender({ name: "MLXRead", addr: env.FROM_EMAIL });
@@ -139,6 +178,9 @@ async function handleContact(request, env) {
   if (await rateLimited(env, email.toLowerCase(), "contact")) {
     return json({ ok: false, error: "rate_limited" }, 429);
   }
+
+  const expires = await reserveMail(env);
+  if (expires <= Date.now()) return held();
 
   const text = [
     `New MLXRead contact-form message`,
@@ -191,6 +233,9 @@ async function handleReport(request, env) {
     return json({ ok: false, error: "bad_bundle_size" }, 413);
   }
 
+  const expires = await reserveMail(env);
+  if (expires <= Date.now()) return held();
+
   const id = randomId();
   const key = `reports/${id}.zip`;
   await env.REPORTS.put(key, buf, {
@@ -229,6 +274,7 @@ async function handleReport(request, env) {
         }
       : null;
 
+  if (expires <= Date.now()) return held();
   await sendMail(env, {
     subject: `MLXRead report — ${email || "anonymous"}`,
     replyTo: email,
